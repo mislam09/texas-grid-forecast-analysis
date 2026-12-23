@@ -124,6 +124,8 @@ def test_quality_for_a_period_counts_only_that_period(client):
     assert whole["series_break"]["hours"] > 0
     assert part["series_break"]["result"] == "pass"
     assert whole.keys() == part.keys()
+    order = [("fail", "warn", "info", "pass").index(row["result"]) for row in february["checks"]]
+    assert order == sorted(order)
     assert {day["operating_day"] for day in february["days"]} == {
         f"2021-02-{day:02}" for day in range(1, 23)
     }

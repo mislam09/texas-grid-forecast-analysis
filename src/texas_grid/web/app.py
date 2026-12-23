@@ -240,15 +240,21 @@ def _add_exploration_routes(app: FastAPI) -> None:
                         FROM quality_finding AS f, bounds AS b
                         WHERE f.last_hour >= b.first_hour AND f.first_hour <= b.last_hour
                         GROUP BY check_id
+                    ),
+                    judged AS (
+                        SELECT c.check_id, c.name, c.method,
+                               CASE WHEN c.check_id IN ('clock', 'leakage', 'schema')
+                                         THEN c.findings
+                                    ELSE coalesce(i.findings, 0) END AS findings,
+                               coalesce(i.hours, 0) AS hours,
+                               CASE WHEN c.check_id IN ('clock', 'leakage', 'schema')
+                                         THEN c.result
+                                    ELSE coalesce(i.severity, 'pass') END AS result
+                        FROM quality_check AS c LEFT JOIN inside AS i USING (check_id)
                     )
-                    SELECT c.check_id, c.name, c.method,
-                           CASE WHEN c.check_id IN ('clock', 'leakage', 'schema') THEN c.findings
-                                ELSE coalesce(i.findings, 0) END AS findings,
-                           coalesce(i.hours, 0) AS hours,
-                           CASE WHEN c.check_id IN ('clock', 'leakage', 'schema') THEN c.result
-                                ELSE coalesce(i.severity, 'pass') END AS result
-                    FROM quality_check AS c LEFT JOIN inside AS i USING (check_id)
-                    ORDER BY list_position(['fail', 'warn', 'info', 'pass'], result), findings DESC
+                    FROM judged
+                    ORDER BY list_position(['fail', 'warn', 'info', 'pass'], result), findings DESC,
+                             name
                     """,
                     period.parameters,
                 ),
