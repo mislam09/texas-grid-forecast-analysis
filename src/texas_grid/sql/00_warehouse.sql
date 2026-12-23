@@ -59,7 +59,6 @@ CREATE TABLE IF NOT EXISTS pipeline_step (
     status      VARCHAR NOT NULL CHECK (status IN ('succeeded', 'skipped', 'partial', 'failed')),
     fingerprint VARCHAR,
     seconds     DOUBLE NOT NULL,
-    attempts    INTEGER NOT NULL,
     detail      VARCHAR NOT NULL,
     PRIMARY KEY (run_id, step)
 );
