@@ -102,6 +102,89 @@ def test_withdrawn_and_filled_values_are_told_apart(paths, source):
     ) == [(2, demand, None, "withdrawn"), (3, None, demand, "filled")]
 
 
+def cut_short(content: bytes, days: int) -> bytes:
+    """The file without its last days, as EIA might serve it while writing it again."""
+    lines = content.splitlines(keepends=True)
+    ours = [line for line in lines if line.startswith(b"ERCO,")]
+    dropped = set(ours[-24 * days :])
+    return b"".join(line for line in lines if line not in dropped)
+
+
+def test_a_version_that_lacks_many_hours_is_refused_until_accepted(paths, source, tmp_path):
+    whole = source.files[FILE]
+    run(paths, source)
+    before = contents(paths, ("drift", "quality_check"))
+    source.put(FILE, cut_short(whole, days=20), LATER)
+    record = run(paths, source, recheck=True)
+    assert record.status == "partial"
+    assert "balance/2024H2" in record.problems[0]
+    assert "480" in record.problems[0]
+    assert contents(paths, ("drift", "quality_check")) == before
+    assert query(paths, SCHEMA_CHECK) == [("fail",)]
+    # It is still refused, and still said, when nothing new arrives or the tables are rebuilt.
+    assert run(paths, source).status == "partial"
+    assert run(paths, source, offline=True, rebuild=True).status == "partial"
+    assert contents(paths, ("drift", "quality_check")) == before
+
+    assert run(paths, source, accept=["balance/2024H2"]).status == "succeeded"
+    # The decision is stored with the file, so that a rebuild makes it too.
+    assert run(paths, source, offline=True, rebuild=True).status == "succeeded"
+    last_day = "SELECT max(operating_day) FROM hour_fact WHERE demand_total IS NOT NULL"
+    assert query(paths, last_day) == [(date(2024, 10, 22),)]
+    assert query(paths, "SELECT DISTINCT kind FROM revision") == [("withdrawn",)]
+
+    source.put(FILE, whole, LATER_STILL)
+    assert run(paths, source, recheck=True).status == "succeeded"
+    assert query(paths, last_day) == [(date(2024, 11, 10),)]
+    # Values that come back are on record like those that went.
+    ((withdrawn, returned, same),) = query(
+        paths,
+        """SELECT count(*) FILTER (kind = 'withdrawn'), count(*) FILTER (kind = 'filled'),
+                  count(DISTINCT coalesce(old_value, new_value) || series || ts)
+        FROM revision""",
+    )
+    assert withdrawn == returned == same > 480
+    incremental = contents(paths)
+    run(paths, source, offline=True, rebuild=True)
+    assert contents(paths) == incremental
+
+
+def test_a_refused_version_is_passed_over_once_the_file_is_whole_again(paths, source):
+    whole = source.files[FILE]
+    run(paths, source)
+    source.put(FILE, cut_short(whole, days=20), LATER)
+    run(paths, source, recheck=True)
+    source.put(FILE, whole, LATER_STILL)
+    assert run(paths, source, recheck=True).status == "succeeded"
+    assert query(paths, "SELECT count(*) FROM revision") == [(0,)]
+    assert query(paths, SCHEMA_CHECK) == [("pass",)]
+
+
+def test_two_withdrawn_days_are_a_revision(paths, source):
+    whole = source.files[FILE]
+    run(paths, source)
+    source.put(FILE, cut_short(whole, days=2), LATER)
+    assert run(paths, source, recheck=True).status == "succeeded"
+    assert query(paths, "SELECT count(*) FROM revision WHERE series = 'demand'") == [(48,)]
+
+
+def test_a_fuel_that_moves_to_another_column_is_a_revision(paths, source):
+    """EIA has renamed and split fuels before. That is not a sign of a broken file."""
+    run(paths, source)
+    text = source.files[FILE].decode()
+    header, *lines = text.splitlines()
+    column = header.replace('"', "").split(",").index("Net Generation (MW) from Coal")
+    moved = []
+    for line in lines:
+        cells = line.split(",")
+        if cells[0] == "ERCO":
+            cells[column] = ""
+        moved.append(",".join(cells))
+    source.put(FILE, "\n".join([header, *moved, ""]).encode(), LATER)
+    assert run(paths, source, recheck=True).status == "succeeded"
+    assert query(paths, "SELECT DISTINCT series, kind FROM revision") == [("gen_coal", "withdrawn")]
+
+
 def test_hours_that_are_only_new_are_not_revisions(paths, source):
     whole = source.files[FILE]
     lines = whole.splitlines(keepends=True)

@@ -56,3 +56,31 @@ def test_since_leaves_out_only_files_that_end_earlier():
         "balance/2026H2",
     ]
     assert sum(name.startswith("weather") for name in names) == 5
+
+
+@pytest.mark.parametrize(
+    ("file", "content"),
+    [
+        ("manifest.json", "{"),
+        ("manifest.json", "[]"),
+        ("manifest.json", '{"version": 99, "partitions": {}}'),
+        ("manifest.json", '{"version": 1, "partitions": {"balance/2024H2": {}}}'),
+        ("warehouse.duckdb", "not a database, but long enough to be looked at" * 100),
+    ],
+)
+def test_damaged_file_is_named_with_what_to_do(tmp_path, capsys, file, content):
+    paths = cli.Paths(tmp_path / "data")
+    paths.root.mkdir()
+    (paths.root / file).write_text(content)
+    assert call(paths, "run", "--offline") == cli.EXIT_FAILED
+    message = capsys.readouterr().err
+    assert message.startswith("error: ")
+    assert str(paths.root / file) in message
+    assert "run again" in message
+
+
+def test_accepting_a_file_that_is_not_stored_lists_those_that_are(tmp_path, local_source, capsys):
+    paths = cli.Paths(tmp_path / "data")
+    assert call(paths, "run") == 0
+    assert call(paths, "run", "--accept", "balance/2024h2") == cli.EXIT_FAILED
+    assert "balance/2024H2" in capsys.readouterr().err

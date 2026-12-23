@@ -9,7 +9,7 @@ import hashlib
 import logging
 import time
 import uuid
-from collections.abc import Callable, Iterator
+from collections.abc import Callable, Iterable, Iterator
 from contextlib import contextmanager
 from dataclasses import dataclass, field
 from datetime import UTC, date, datetime
@@ -31,6 +31,10 @@ log = logging.getLogger("texas_grid")
 
 class AlreadyRunning(Exception):
     """Another process holds the lock on this data directory."""
+
+
+class UnknownFile(Exception):
+    """No version of this file is stored."""
 
 
 class StepFailed(Exception):
@@ -142,7 +146,7 @@ def _load(context: Context) -> str:
     for partition in (*others, *context.partitions):
         try:
             applied += warehouse.load_pending(context.connection, context.store, partition, code)
-        except (SchemaDrift, CorruptSnapshot) as obstacle:
+        except (SchemaDrift, CorruptSnapshot, warehouse.ShortVersion) as obstacle:
             context.problems.append(f"{partition.key}: {obstacle}")
     (revised,) = warehouse.single_row(context.connection, "SELECT count(*) FROM revision")
     return f"{applied} files loaded, {revised} revised values on record"
@@ -232,6 +236,7 @@ def run(
     recheck: bool = False,
     offline: bool = False,
     rebuild: bool = False,
+    accept: Iterable[str] = (),
     backoff: float = 2.0,
     steps: tuple[Step, ...] = STEPS,
 ) -> RunRecord:
@@ -239,9 +244,15 @@ def run(
 
     The status is 'partial' when some files could not be fetched or loaded: the rest is published,
     and those files keep their previous values. `rebuild` derives all tables again from the stored
-    files.
+    files. `accept` names files whose latest stored version is loaded even if it lacks many values.
     """
     with _exclusive(paths):
+        store = SnapshotStore(paths.snapshots, paths.manifest)
+        for key in accept:
+            if store.state(key) is None:
+                known = ", ".join(store.keys()) or "none"
+                raise UnknownFile(f"there is no stored file {key}; stored files: {known}")
+            store.accept(key)
         connection = warehouse.connect(paths.warehouse)
         try:
             connection.execute(
@@ -253,7 +264,7 @@ def run(
                 connection.execute("UPDATE pipeline_step SET fingerprint = NULL")
             context = Context(
                 paths,
-                SnapshotStore(paths.snapshots, paths.manifest),
+                store,
                 connection,
                 partitions,
                 recheck,

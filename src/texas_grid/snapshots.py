@@ -12,11 +12,15 @@ import os
 import tempfile
 import threading
 import zlib
-from dataclasses import asdict, dataclass, field
+from dataclasses import asdict, dataclass, field, replace
 from datetime import datetime
 from pathlib import Path
 
 MANIFEST_VERSION = 1
+
+
+class DamagedManifest(Exception):
+    """The manifest cannot be read, so it is not known which slices are held."""
 
 
 class CorruptSnapshot(Exception):
@@ -32,6 +36,8 @@ class Snapshot:
     lines: int
     fetched_at: str
     path: str
+    accepted: bool = False
+    """Load this version even if it lacks many values of the one before."""
 
 
 @dataclass
@@ -76,15 +82,22 @@ class SnapshotStore:
     def _read_manifest(self) -> dict[str, PartitionState]:
         if not self._manifest.exists():
             return {}
-        document = json.loads(self._manifest.read_text())
-        if document.get("version") != MANIFEST_VERSION:
-            raise ValueError(f"{self._manifest} has an unsupported version")
-        return {
-            key: PartitionState(
-                **{**entry, "snapshots": [Snapshot(**item) for item in entry["snapshots"]]}
-            )
-            for key, entry in document["partitions"].items()
-        }
+        try:
+            document = json.loads(self._manifest.read_text())
+            if document["version"] != MANIFEST_VERSION:
+                raise ValueError(f"version {document['version']} is not supported")
+            return {
+                key: PartitionState(
+                    **{**entry, "snapshots": [Snapshot(**item) for item in entry["snapshots"]]}
+                )
+                for key, entry in document["partitions"].items()
+            }
+        except (ValueError, KeyError, TypeError, AttributeError) as error:
+            raise DamagedManifest(
+                f"{self._manifest} cannot be read ({type(error).__name__}: {error}). It lists the"
+                " stored versions of every file. Restore it from a copy, or move"
+                f" {self._manifest.parent} away and run again to download everything."
+            ) from error
 
     def _save(self) -> None:
         document = {
@@ -98,6 +111,13 @@ class SnapshotStore:
 
     def state(self, key: str) -> PartitionState | None:
         return self._partitions.get(key)
+
+    def accept(self, key: str) -> None:
+        """Take the latest slice as it is, however much it lacks. A rebuild will do the same."""
+        with self._lock:
+            state = self._partitions[key]
+            state.snapshots[-1] = replace(state.snapshots[-1], accepted=True)
+            self._save()
 
     def record_check(self, key: str, checked_at: datetime) -> None:
         """Note that the server has nothing newer than the latest slice."""
@@ -167,9 +187,10 @@ class SnapshotStore:
         return True
 
     def fingerprint(self) -> str:
-        """Identifies the exact set of slices held, in order."""
+        """Identifies the exact set of slices held, in order, and which of them were accepted."""
         digest = hashlib.sha256()
         for key in self.keys():
             for snapshot in self._partitions[key].snapshots:
-                digest.update(f"{key}:{snapshot.sequence}:{snapshot.sha256}\n".encode())
+                entry = f"{key}:{snapshot.sequence}:{snapshot.sha256}:{snapshot.accepted}\n"
+                digest.update(entry.encode())
         return digest.hexdigest()

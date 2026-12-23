@@ -1,6 +1,7 @@
 """The pipeline's working database: observations, revisions, quarantine and run records."""
 
 import logging
+from collections import Counter
 from collections.abc import Iterator
 from contextlib import contextmanager
 from datetime import datetime
@@ -35,6 +36,19 @@ _QUARANTINE_TYPES = pa.schema(
 _DERIVED = ("observation", "revision", "quarantine", "loaded_snapshot")
 
 
+WITHDRAWN_LIMIT = 72
+"""A version that lacks more values of one series than this is refused. Three days of hours is an
+assumption: a correction may blank some hours, and a file cut short at the source loses far more."""
+
+
+class DamagedWarehouse(Exception):
+    """The working database cannot be opened."""
+
+
+class ShortVersion(Exception):
+    """A new version of a file lacks many values that the one before had."""
+
+
 def read_sql(name: str) -> str:
     return (resources.files("texas_grid") / "sql" / name).read_text()
 
@@ -42,7 +56,13 @@ def read_sql(name: str) -> str:
 def connect(path: Path) -> duckdb.DuckDBPyConnection:
     """Session time zone is UTC so that no conversion depends on the machine."""
     path.parent.mkdir(parents=True, exist_ok=True)
-    connection = duckdb.connect(str(path))
+    try:
+        connection = duckdb.connect(str(path))
+    except duckdb.Error as error:
+        raise DamagedWarehouse(
+            f"{path} cannot be opened: {error}\nUnless another program is using it, delete it and"
+            " run again. Everything in it is derived from the stored files."
+        ) from error
     connection.execute("SET TimeZone = 'UTC'")
     connection.execute(read_sql("00_warehouse.sql"))
     return connection
@@ -96,9 +116,9 @@ def load_pending(
     gives the same revisions as having loaded each slice on the day it arrived. Returns the number
     of slices applied.
 
-    A slice that cannot be read or fits no layout is passed over. If it is the newest, its
-    SchemaDrift or CorruptSnapshot is raised at the end, and the partition keeps the values of its
-    last good slice.
+    A slice that cannot be read, fits no layout or lacks too much is passed over. If it is the
+    newest, its SchemaDrift, CorruptSnapshot or ShortVersion is raised at the end, and the partition
+    keeps the values of its last good slice.
     """
     state = store.state(partition.key)
     if state is None:
@@ -119,9 +139,11 @@ def load_pending(
             continue
         try:
             parsed = parse(partition, store.read(snapshot))
-        except (SchemaDrift, CorruptSnapshot) as error:
+            if not outdated and not snapshot.accepted:
+                _refuse_if_short(connection, partition, parsed)
+        except (SchemaDrift, CorruptSnapshot, ShortVersion) as error:
             log.warning("%s, version %d: %s", partition.key, snapshot.sequence, error)
-            if isinstance(error, SchemaDrift):
+            if not isinstance(error, CorruptSnapshot):
                 _record_drift(connection, partition, snapshot, "blocked", str(error))
             obstacle = error
             continue
@@ -137,6 +159,32 @@ def load_pending(
     if obstacle is not None:
         raise obstacle
     return applied
+
+
+def _refuse_if_short(
+    connection: duckdb.DuckDBPyConnection, partition: Partition, parsed: Parsed
+) -> None:
+    """EIA writes its files anew every day, and one read too early can be complete in form only.
+
+    Generation by fuel and the imputed values may go for good reasons: EIA has moved fuels between
+    columns before, and an imputed value goes when the real one arrives.
+    """
+    held = connection.execute(
+        """
+        SELECT series, ts FROM observation
+        WHERE partition = ? AND value IS NOT NULL
+          AND NOT starts_with(series, 'gen_') AND series <> 'demand_imputed'
+        """,
+        [partition.key],
+    ).fetchall()
+    lost = Counter(series for series, ts in held if parsed.values.get((series, ts)) is None)
+    for series, count in lost.most_common(1):
+        if count > WITHDRAWN_LIMIT:
+            raise ShortVersion(
+                f"the new version lacks {count:,} values of {series} that the one before had, so"
+                " the earlier values are kept. If the source really withdrew them, run again with"
+                f" --accept {partition.key}"
+            )
 
 
 def _record_drift(

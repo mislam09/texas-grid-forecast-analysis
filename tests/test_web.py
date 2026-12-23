@@ -93,6 +93,24 @@ def test_quality_for_a_period_counts_only_that_period(client):
     }
 
 
+def test_refused_file_is_shown_with_its_reason_until_a_later_version_is_loaded(client, built):
+    assert client.get("/api/quality").json()["files"] == []
+
+    def publish_with(*statements: str) -> list[dict]:
+        with duckdb.connect(str(built.warehouse)) as connection:
+            for statement in statements:
+                connection.execute(statement)
+            publish.publish(connection, built.published)
+        return client.get("/api/quality").json()["files"]
+
+    refused = publish_with("INSERT INTO drift VALUES ('balance/2024H2', 2, 'blocked', 'too short')")
+    assert refused == [
+        {"partition": "balance/2024H2", "sequence": 2, "effect": "blocked", "detail": "too short"}
+    ]
+    later = "INSERT INTO loaded_snapshot VALUES ('balance/2024H2', 3, 'x', 'balance-2024', 1, 'x')"
+    assert publish_with(later) == []
+
+
 def test_before_the_first_run_the_reader_is_told_what_to_do(tmp_path):
     with TestClient(create_app(Paths(tmp_path))) as client:
         response = client.get("/api/meta")

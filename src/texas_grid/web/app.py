@@ -275,6 +275,15 @@ def _add_exploration_routes(app: FastAPI) -> None:
                     """,
                     period.parameters,
                 ),
+                "files": rows(
+                    connection,
+                    """
+                    SELECT partition, sequence, effect, detail FROM drift AS d
+                    WHERE sequence >= (SELECT coalesce(max(sequence), 0) FROM loaded_snapshot AS l
+                                       WHERE l.partition = d.partition)
+                    ORDER BY effect, partition, sequence
+                    """,
+                ),
                 "revisions": rows(
                     connection,
                     """

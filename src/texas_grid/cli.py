@@ -11,7 +11,9 @@ import duckdb
 from texas_grid import pipeline
 from texas_grid.config import FIRST_OPERATING_DAY, Paths, default_data_dir
 from texas_grid.report import report
+from texas_grid.snapshots import DamagedManifest
 from texas_grid.sources import catalogue
+from texas_grid.warehouse import DamagedWarehouse
 
 EXIT_FAILED = 1
 EXIT_PARTIAL = 3
@@ -58,6 +60,13 @@ def _parser() -> argparse.ArgumentParser:
     run.add_argument(
         "--rebuild", action="store_true", help="derive every table again from the stored files"
     )
+    run.add_argument(
+        "--accept",
+        action="append",
+        default=[],
+        metavar="FILE",
+        help="load the stored version of a file that was refused as too short, e.g. balance/2026H2",
+    )
 
     serve = commands.add_parser("serve", parents=[common], help="start the web application")
     serve.add_argument("--host", default="127.0.0.1")
@@ -70,6 +79,15 @@ def _parser() -> argparse.ArgumentParser:
     return parser
 
 
+_EXPECTED = (
+    pipeline.AlreadyRunning,
+    pipeline.StepFailed,
+    pipeline.UnknownFile,
+    DamagedManifest,
+    DamagedWarehouse,
+)
+
+
 def _run(paths: Paths, arguments: argparse.Namespace) -> int:
     try:
         record = pipeline.run(
@@ -78,8 +96,9 @@ def _run(paths: Paths, arguments: argparse.Namespace) -> int:
             recheck=arguments.recheck,
             offline=arguments.offline,
             rebuild=arguments.rebuild,
+            accept=arguments.accept,
         )
-    except (pipeline.AlreadyRunning, pipeline.StepFailed) as error:
+    except _EXPECTED as error:
         print(f"error: {error}", file=sys.stderr)
         return EXIT_FAILED
     if record.problems:

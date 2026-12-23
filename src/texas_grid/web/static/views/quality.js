@@ -20,9 +20,9 @@ const status = (state) => h("span", { class: "status" },
 const SHOWN = 60;
 
 export async function render({ get, period, navigate }) {
-  const { checks, findings, days, gap, breaks, revisions } = await get("quality", period);
+  const { checks, findings, days, gap, breaks, files, revisions } = await get("quality", period);
   if (!days.length) return [h("p", { class: "state" }, "No data in this period.")];
-  return [overview(days, checks, navigate), definition(gap, breaks), detail(findings), history(revisions)].filter(Boolean);
+  return [overview(days, checks, navigate), refused(files), definition(gap, breaks), detail(findings), history(revisions)].filter(Boolean);
 }
 
 function overview(days, checks, navigate) {
@@ -88,6 +88,16 @@ function detail(findings) {
   if (findings.length) draw(SHOWN); else holder.append(h("p", { class: "state" }, "No finding in this period."));
   return h("section", {}, h("h2", {}, "Findings"), holder);
 }
+
+const refused = (files) => files.length ? h("section", {},
+  h("h2", {}, "Files that need attention"),
+  h("p", { class: "lede" }, "The newest version of each file listed here was refused or has new columns. After a refusal the earlier values stay in use."),
+  table([
+    ["File", (row) => row.partition],
+    ["Version", (row) => whole.format(row.sequence), true],
+    ["Result", (row) => row.effect === "blocked" ? "Refused" : "Loaded"],
+    ["Reason", (row) => row.detail],
+  ], files)) : null;
 
 const history = (revisions) => h("section", {},
   h("h2", {}, "Revised by the source"),
