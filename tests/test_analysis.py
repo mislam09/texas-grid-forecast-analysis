@@ -131,7 +131,7 @@ EXTRA_HOUR = 1
     ("stations", "days", "expected"),
     [
         ("%", 0, []),
-        # NOAA publishes two to three weeks after the day.
+        # NOAA publishes with a delay of some weeks.
         ("%", 21, [("No temperature", "info", 21 * 24 + EXTRA_HOUR)]),
         ("%", 22, [("No temperature", "warn", 22 * 24 + EXTRA_HOUR)]),
         # Without Corpus Christi, 8% of the weight, there is still a figure for Texas.

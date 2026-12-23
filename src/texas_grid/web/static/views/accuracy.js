@@ -67,14 +67,15 @@ function headline({ overall, peaks, tests }, meta) {
   const height = mean("bias");
   const error = between(overall.wape, (value) => percent(value, 2));
   const bias = between(overall.bias, signedMw);
+  const skill = overall.skill[best].value;
   const removed = between(overall.skill[best], (value) => percent(value, 0));
   return h("section", {},
     h("dl", { class: "figures" },
       figure("Error, as a share of demand", percent(overall.wape.value, 2),
         `${error ? `95% interval ${error}` : "Less than ten weeks of data is too short for an interval"}. ${mw(overall.mae.value)} on average over ${whole.format(overall.hours)} hours.`, true),
       figure("Bias", signedMw(overall.bias.value), `${bias ? `${bias}. ` : ""}Above zero, the forecast was too high.`),
-      figure("Better than the best baseline by", percent(overall.skill[best].value, 0),
-        `${removed ? `${removed} of its error removed.` : "Share of its error removed."}${test ? ` Diebold-Mariano ${test.statistic.toFixed(1)}.` : ""}`),
+      figure(`${skill < 0 ? "Worse" : "Better"} than the best baseline by`, percent(Math.abs(skill), 0),
+        `${removed ? `${removed} of its error removed.` : skill < 0 ? "Additional error, as a share of the baseline's." : "Share of its error removed."}${test ? ` Diebold-Mariano ${test.statistic.toFixed(1)}.` : ""}`),
       peaks.length ? figure("Hour of the daily peak", `${percent(mean("within_one_hour"), 0)}`,
         `of days within one hour. Height too ${height < 0 ? "low" : "high"} by ${mw(Math.abs(height))} on average.`) : null),
     h("h3", {}, "Compared with simple baselines"),
@@ -135,7 +136,7 @@ async function conditions({ get, scope, segments, segment, navigate }) {
   };
   return h("section", {},
     h("h2", {}, "When it is good and when it is not"),
-    h("p", { class: "lede" }, "Intervals come from resampling two-week blocks of days, because errors on neighbouring days are related."),
+    h("p", { class: "lede" }, "Intervals come from resampling two-week blocks of days, because errors on neighbouring days are related. They are somewhat too narrow, most of all for short periods."),
     h("fieldset", { class: "choices" }, h("legend", {}, "Break down by"),
       Object.entries(SEGMENTS).map(([value, label]) => h("label", {},
         h("input", { type: "radio", name: "segment", value, checked: value === segment, onchange: () => choose(value) }), h("span", {}, label)))),

@@ -82,7 +82,7 @@ async function detail(get, event) {
             h("li", {}, evidence, source_url ? [" ", h("a", { href: source_url, rel: "noreferrer" }, "Source")] : null)))
           : h("p", { class: "note" }, `Nothing on record coincided: no holiday, ${event.temperature_known ? "no notable temperature, " : ""}no listed event and no data problem.`),
         event.temperature_known ? null : h("p", { class: "note" },
-          "Temperature is not available for every day of this event, so it is not ruled out. NOAA publishes it two to three weeks after the day."))),
+          "Temperature is not available for every day of this event, so it is not ruled out. NOAA publishes it with a delay of some weeks."))),
     ...hourly(`Demand during the event of ${formatDays(event.first_day, event.last_day)}`, hours, {
       height: 300,
       shades: [{ from: instant(event.first_hour) - 3_600_000, to: instant(event.last_hour), label: "Event" }],
