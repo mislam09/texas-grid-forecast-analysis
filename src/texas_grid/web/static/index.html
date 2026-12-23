@@ -1,0 +1,43 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Texas Grid Forecast Analysis</title>
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Cpath d='M1 11 5 6l3 3 7-7' fill='none' stroke='%23257de0' stroke-width='2'/%3E%3C/svg%3E">
+<link rel="stylesheet" href="style.css">
+<script type="module" src="main.js"></script>
+</head>
+<body>
+<a class="skip" href="#view">Skip to results</a>
+<header class="masthead">
+  <div>
+    <h1>Texas Grid Forecast Analysis</h1>
+    <p id="coverage">How close the ERCOT day-ahead demand forecast came, and where it did not.</p>
+  </div>
+  <nav aria-label="Sections">
+    <a href="#/accuracy">Accuracy</a>
+    <a href="#/unusual">Unusual demand</a>
+    <a href="#/trends">Trends</a>
+    <a href="#/quality">Data quality</a>
+  </nav>
+</header>
+<form id="filters" class="filters" aria-label="Period and measure">
+  <label>Period <select name="preset"></select></label>
+  <label>From <input type="date" name="from" required></label>
+  <label>To <input type="date" name="to" required></label>
+  <label data-only="accuracy">Demand measured by
+    <select name="basis">
+      <option value="comparable">Comparable series</option>
+      <option value="reported">Reported total only</option>
+    </select>
+  </label>
+  <label class="check" data-only="accuracy"><input type="checkbox" name="curtailed"> Include the 2021 load shed</label>
+  <p id="filter-note" class="note" hidden></p>
+</form>
+<main id="view" tabindex="-1" aria-live="polite"><p class="state">Loading…</p></main>
+<footer>
+  Data: U.S. Energy Information Administration, Form EIA-930, and NOAA GHCN-Daily. Times are US Central.
+</footer>
+</body>
+</html>

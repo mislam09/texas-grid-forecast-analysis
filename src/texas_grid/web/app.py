@@ -205,12 +205,15 @@ def _add_exploration_routes(app: FastAPI) -> None:
                         FROM hour_fact WHERE {overlap}
                     ),
                     inside AS (
-                        SELECT check_id, severity, count(*)::INTEGER AS findings,
+                        SELECT check_id, count(*)::INTEGER AS findings,
+                               CASE WHEN bool_or(severity = 'fail') THEN 'fail'
+                                    WHEN bool_or(severity = 'warn') THEN 'warn' ELSE 'info' END
+                                   AS severity,
                                sum(date_diff('hour', greatest(f.first_hour, b.first_hour),
                                              least(f.last_hour, b.last_hour)) + 1)::INTEGER AS hours
                         FROM quality_finding AS f, bounds AS b
                         WHERE f.last_hour >= b.first_hour AND f.first_hour <= b.last_hour
-                        GROUP BY ALL
+                        GROUP BY check_id
                     )
                     SELECT c.check_id, c.name, c.method,
                            CASE WHEN c.check_id IN ('clock', 'leakage', 'schema') THEN c.findings
@@ -245,6 +248,17 @@ def _add_exploration_routes(app: FastAPI) -> None:
                     SELECT operating_day, avg(demand_zones - demand_total) AS gap_mw FROM hour_fact
                     WHERE {overlap} AND demand_zones IS NOT NULL AND demand_total IS NOT NULL
                     GROUP BY operating_day ORDER BY operating_day
+                    """,
+                    period.parameters,
+                ),
+                "breaks": rows(
+                    connection,
+                    """
+                    SELECT min(operating_day) AS first_day, max(operating_day) AS last_day,
+                           avg(demand_zones - demand_total) AS gap_mw
+                    FROM series_break_day JOIN hour_fact USING (operating_day)
+                    GROUP BY break_id HAVING last_day >= $first AND first_day <= $last
+                    ORDER BY first_day
                     """,
                     period.parameters,
                 ),

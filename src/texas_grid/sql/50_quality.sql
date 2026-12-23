@@ -1,6 +1,6 @@
 -- Checks with recorded results. Every finding has a period, so the application can show what was
--- wrong in any range of dates. Severity: 'fail' means values are missing or not usable, 'warn'
--- means they need care, 'info' is expected behaviour worth knowing.
+-- wrong in any range of dates. Severity: 'fail' means that demand or its
+-- forecast is missing or not usable, 'warn' that something needs care, 'info' is expected behaviour worth knowing.
 
 CREATE OR REPLACE TABLE quality_finding AS
 WITH core AS (
@@ -39,7 +39,9 @@ shape AS (
     GROUP BY operating_day
 ),
 issue AS (
-    SELECT 'gap' AS check_id, series, utc_end, 'fail' AS severity, 'Hours without a value' AS title,
+    SELECT 'gap' AS check_id, series, utc_end,
+           CASE WHEN series IN ('demand', 'forecast') THEN 'fail' ELSE 'warn' END AS severity,
+           'Hours without a value' AS title,
            NULL::DOUBLE AS size
     FROM coverage
     UNION ALL
