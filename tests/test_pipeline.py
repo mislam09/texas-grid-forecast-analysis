@@ -237,6 +237,16 @@ def test_nothing_to_start_from_is_an_error(paths, source):
         run(paths, source)
 
 
+def test_weather_alone_is_not_a_result(paths, source):
+    eia = [name for name in source.files if name.startswith("EIA930")]
+    source.faults = {name: ["503"] * 4 for name in eia}
+    with pytest.raises(pipeline.StepFailed, match="no demand"):
+        run(paths, source)
+    assert not paths.published.exists()
+    source.faults = {}
+    assert run(paths, source).status == "succeeded"
+
+
 def test_two_runs_cannot_share_a_data_directory(paths, source):
     with pipeline._exclusive(paths), pytest.raises(pipeline.AlreadyRunning):
         run(paths, source)

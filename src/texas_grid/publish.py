@@ -35,8 +35,16 @@ TABLES = (
 )
 
 
+class NothingToPublish(Exception):
+    """No demand has been loaded, for example because EIA could not be reached on the first run."""
+
+
 def publish(connection: duckdb.DuckDBPyConnection, target: Path) -> str:
     """Copy the tables to a new file beside `target`, then move it into place."""
+    if not connection.execute(
+        "SELECT 1 FROM hour_fact WHERE demand_total IS NOT NULL LIMIT 1"
+    ).fetchall():
+        raise NothingToPublish("no demand has been loaded, so any earlier results are kept")
     temporary = target.with_name(f".{target.name}.new")
     temporary.unlink(missing_ok=True)
     try:
