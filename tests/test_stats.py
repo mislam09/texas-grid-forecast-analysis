@@ -1,7 +1,7 @@
 import numpy as np
 import pytest
 
-from texas_grid.stats import block_weights, diebold_mariano, ratio_interval
+from texas_grid.stats import block_weights, diebold_mariano, ratio_estimate
 
 
 def autocorrelated(days: int, persistence: float, seed: int) -> np.ndarray:
@@ -27,11 +27,26 @@ def test_days_are_drawn_in_whole_blocks_and_every_day_equally_often():
     assert weights.mean(axis=0) == pytest.approx(np.ones(28), abs=0.03)
 
 
-def test_period_shorter_than_a_block_still_gives_an_interval():
-    days = np.array([1.0, 2.0, 3.0])
-    assert block_weights(days=3).shape == (1000, 3)
-    interval = ratio_interval(days, np.ones(3), block_weights(3))
-    assert interval.value == 2
+@pytest.mark.parametrize("days", [1, 3, 14, 15, 28, 70, 71, 100])
+def test_an_interval_has_width_or_is_left_out(days):
+    values = np.random.default_rng(1).gamma(2, 1, days)
+    estimate = ratio_estimate(values, np.ones(days), block_weights(days))
+    assert estimate.value == pytest.approx(values.mean())
+    if days > 70:
+        assert estimate.low < estimate.value < estimate.high
+        assert estimate.high - estimate.low > 0.1
+    else:
+        assert (estimate.low, estimate.high) == (None, None)
+
+
+def test_a_segment_found_in_few_weeks_of_a_long_period_has_no_interval():
+    """January is 31 days however long the period around it is. Eleven Januaries are enough."""
+    values = np.random.default_rng(1).gamma(2, 1, 365 * 11)
+    january = np.arange(len(values)) % 365 < 31
+    one_year = ratio_estimate(values[:365] * january[:365], january[:365] * 1.0, block_weights(365))
+    assert (one_year.low, one_year.high) == (None, None)
+    all_years = ratio_estimate(values * january, january * 1.0, block_weights(len(values)))
+    assert all_years.low < all_years.value < all_years.high
 
 
 def test_interval_covers_the_truth_when_days_are_related():
@@ -42,23 +57,23 @@ def test_interval_covers_the_truth_when_days_are_related():
         weights = block_weights(days, block=block, replicates=400)
         for seed in range(trials):
             daily = 5 + autocorrelated(days, 0.5, seed)
-            interval = ratio_interval(daily, np.ones(days), weights)
+            interval = ratio_estimate(daily, np.ones(days), weights)
             covered[block] += interval.low <= 5 <= interval.high
     assert covered[14] / trials > 0.89
     assert covered[1] / trials < 0.82
 
 
 def test_skill_interval_is_the_mirror_of_the_ratio():
-    weights = block_weights(60)
-    own, reference = np.linspace(1, 2, 60), np.linspace(4, 5, 60)
-    ratio = ratio_interval(own, reference, weights)
-    skill = ratio_interval(own, reference, weights, complement=True)
+    weights = block_weights(100)
+    own, reference = np.linspace(1, 2, 100), np.linspace(4, 5, 100)
+    ratio = ratio_estimate(own, reference, weights)
+    skill = ratio_estimate(own, reference, weights, complement=True)
     assert skill.value == pytest.approx(1 - ratio.value)
     assert (skill.low, skill.high) == pytest.approx((1 - ratio.high, 1 - ratio.low))
 
 
 def test_segment_without_data_has_no_interval():
-    assert ratio_interval(np.zeros(20), np.zeros(20), block_weights(20)) is None
+    assert ratio_estimate(np.zeros(20), np.zeros(20), block_weights(20)) is None
 
 
 def test_better_forecast_has_a_negative_statistic():
@@ -80,5 +95,6 @@ def test_equal_forecasts_are_rarely_called_different_when_days_are_related():
 
 
 def test_no_test_without_variation_or_enough_days():
-    assert diebold_mariano(np.ones(50), np.zeros(50)) is None
-    assert diebold_mariano(np.arange(5.0), np.zeros(5)) is None
+    assert diebold_mariano(np.ones(100), np.zeros(100)) is None
+    assert diebold_mariano(np.arange(70.0), np.zeros(70)) is None
+    assert diebold_mariano(np.arange(71.0), np.zeros(71)) is not None

@@ -7,16 +7,20 @@ import duckdb
 from texas_grid.accuracy import Scope, accuracy, compare_with_baseline, peak_accuracy
 from texas_grid.anomalies import NOTABLE_DEPARTURE_C
 from texas_grid.model import BASELINES, CUTOFF_HOURS
-from texas_grid.stats import Interval
+from texas_grid.stats import Estimate
 from texas_grid.warehouse import single_row
 
 
-def _percent(interval: Interval) -> str:
-    return f"{interval.value:.2%} ({interval.low:.2%} to {interval.high:.2%})"
+def _percent(estimate: Estimate) -> str:
+    if estimate.low is None:
+        return f"{estimate.value:.2%} (too short for an interval)"
+    return f"{estimate.value:.2%} ({estimate.low:.2%} to {estimate.high:.2%})"
 
 
-def _megawatts(interval: Interval) -> str:
-    return f"{interval.value:+,.0f} MW ({interval.low:+,.0f} to {interval.high:+,.0f})"
+def _megawatts(estimate: Estimate) -> str:
+    if estimate.low is None:
+        return f"{estimate.value:+,.0f} MW (too short for an interval)"
+    return f"{estimate.value:+,.0f} MW ({estimate.low:+,.0f} to {estimate.high:+,.0f})"
 
 
 def _table(header: list[str], rows: list[list[str]]) -> list[str]:

@@ -32,6 +32,21 @@ def test_every_read_works_with_and_without_a_period(client, path):
         json.loads(response.text, parse_constant=lambda name: pytest.fail(f"{name} is not JSON"))
 
 
+def test_short_period_has_no_interval_instead_of_one_without_width(client):
+    """In the sample all days together hold enough blocks, and three weeks do not."""
+    whole = client.get("/api/summary").json()
+    assert whole["overall"]["wape"]["low"] < whole["overall"]["wape"]["high"]
+    assert whole["tests"]["latest_same_hour"]["statistic"] < 0
+    short = client.get("/api/summary", params=FEBRUARY).json()
+    assert short["overall"]["wape"]["value"] > 0
+    for estimate in (
+        *(short["overall"][name] for name in ("mae", "wape", "bias")),
+        *short["overall"]["skill"].values(),
+    ):
+        assert (estimate["low"], estimate["high"]) == (None, None)
+    assert set(short["tests"].values()) == {None}
+
+
 def test_reported_total_makes_the_forecast_look_biased_after_the_break(client):
     period = {"from": "2024-10-23", "to": "2024-11-10"}
     comparable = client.get("/api/summary", params=period).json()["overall"]

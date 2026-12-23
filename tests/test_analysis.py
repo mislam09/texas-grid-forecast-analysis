@@ -98,7 +98,6 @@ def test_accuracy_matches_a_plain_calculation(published):
     assert result.bias.value == pytest.approx((forecast - actual).mean())
     assert result.wape.value == pytest.approx(np.abs(forecast - actual).sum() / actual.sum())
     assert result.mape == pytest.approx((np.abs(forecast - actual) / actual).mean())
-    assert result.wape.low <= result.wape.value <= result.wape.high
 
 
 def test_segments_add_up_to_the_whole(published):

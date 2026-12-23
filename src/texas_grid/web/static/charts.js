@@ -200,7 +200,7 @@ export function interval({ value, low, high }, domain, { color, reference = null
   const x = (number) => 8 + ((number - domain[0]) / (domain[1] - domain[0])) * (width - 16);
   const root = s("svg", { width, height, viewBox: `0 0 ${width} ${height}`, "aria-hidden": "true" },
     reference === null ? null : s("line", { x1: x(reference), x2: x(reference), y1: 0, y2: height, stroke: "var(--rule)" }),
-    s("line", { x1: x(low), x2: x(high), y1: height / 2, y2: height / 2, stroke: color, "stroke-width": 2, "stroke-linecap": "round", opacity: 0.55 }),
+    low === null ? null : s("line", { x1: x(low), x2: x(high), y1: height / 2, y2: height / 2, stroke: color, "stroke-width": 2, "stroke-linecap": "round", opacity: 0.55 }),
     s("circle", { cx: x(value), cy: height / 2, r: 4.5, fill: color, stroke: "var(--surface)", "stroke-width": 2 }));
   return h("td", {
     class: "plot",

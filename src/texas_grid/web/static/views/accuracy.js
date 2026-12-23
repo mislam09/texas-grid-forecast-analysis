@@ -29,7 +29,10 @@ const TITLES = {
   load_band: (value) => value.slice(2),
   ramp_band: (value) => value.slice(2),
 };
-const between = ({ low, high }, format) => `${format(low)} to ${format(high)}`;
+/** Null when the data is too short for an interval. */
+const between = ({ low, high }, format) => low === null ? null : `${format(low)} to ${format(high)}`;
+
+const intervalLine = (text) => text ? [[text, "95% interval"]] : [];
 
 export async function render({ get, scope, meta, parameters, navigate }) {
   const segment = parameters.get("by") in SEGMENTS ? parameters.get("by") : "year";
@@ -58,13 +61,16 @@ function headline({ overall, peaks, tests }, meta) {
   const figure = (label, value, detail, lead) =>
     h("div", { class: lead ? "lead" : null }, h("dt", {}, label), h("dd", { class: "value" }, value), h("dd", { class: "detail" }, detail));
   const test = tests[best];
+  const error = between(overall.wape, (value) => percent(value, 2));
+  const bias = between(overall.bias, signedMw);
+  const removed = between(overall.skill[best], (value) => percent(value, 0));
   return h("section", {},
     h("dl", { class: "figures" },
       figure("Error, as a share of demand", percent(overall.wape.value, 2),
-        `95% interval ${between(overall.wape, (value) => percent(value, 2))}. ${mw(overall.mae.value)} on average over ${whole.format(overall.hours)} hours.`, true),
-      figure("Bias", signedMw(overall.bias.value), `${between(overall.bias, signedMw)}. Above zero, the forecast was too high.`),
+        `${error ? `95% interval ${error}` : "Less than ten weeks of data is too short for an interval"}. ${mw(overall.mae.value)} on average over ${whole.format(overall.hours)} hours.`, true),
+      figure("Bias", signedMw(overall.bias.value), `${bias ? `${bias}. ` : ""}Above zero, the forecast was too high.`),
       figure("Better than the best baseline by", percent(overall.skill[best].value, 0),
-        `${between(overall.skill[best], (value) => percent(value, 0))} of its error removed.${test ? ` Diebold-Mariano ${test.statistic.toFixed(1)}.` : ""}`),
+        `${removed ? `${removed} of its error removed.` : "Share of its error removed."}${test ? ` Diebold-Mariano ${test.statistic.toFixed(1)}.` : ""}`),
       peaks.length ? figure("Hour of the daily peak", `${percent(mean("within_one_hour"), 0)}`,
         `of days within one hour. Height too high by ${mw(mean("bias"))} on average.`) : null),
     h("h3", {}, "Compared with simple baselines"),
@@ -90,22 +96,24 @@ async function conditions({ get, scope, segments, segment, navigate }) {
   const draw = (chosen, rows) => {
     const title = TITLES[chosen] ?? String;
     const domain = (field, zero) => {
-      const values = rows.flatMap((row) => [row[field].low, row[field].high]);
+      const values = rows.flatMap(({ [field]: { value, low, high } }) => low === null ? [value] : [low, high]);
       const low = zero ? Math.min(0, ...values) : 0;
       const high = Math.max(0, ...values);
       return [low - (high - low) * 0.03, high + (high - low) * 0.03];
     };
     const [errors, biases] = [domain("wape", false), domain("bias", true)];
-    describe.textContent = NOTES[chosen] ?? "";
+    const short = rows.some((row) => row.wape.low === null);
+    describe.textContent = [NOTES[chosen], short && "Without a line, the data is too short for an interval: it lies in fewer than six blocks of two weeks."]
+      .filter(Boolean).join(" ");
     holder.replaceChildren(table([
       [SEGMENTS[chosen], (row) => title(row.segment)],
       ["Hours", (row) => whole.format(row.hours), true],
       ["Error", (row) => percent(row.wape.value, 2), true],
       ["with 95% interval", (row) => interval(row.wape, errors, { color: "var(--forecast)", reference: 0, text: {
-        heading: title(row.segment), lines: [[percent(row.wape.value, 2), "error"], [between(row.wape, (value) => percent(value, 2)), "95% interval"], [mw(row.mae.value), "mean absolute error"]] } })],
+        heading: title(row.segment), lines: [[percent(row.wape.value, 2), "error"], ...intervalLine(between(row.wape, (value) => percent(value, 2))), [mw(row.mae.value), "mean absolute error"]] } })],
       ["Bias", (row) => signedMw(row.bias.value), true],
       ["with 95% interval", (row) => interval(row.bias, biases, { color: "var(--demand)", reference: 0, text: {
-        heading: title(row.segment), lines: [[signedMw(row.bias.value), "bias"], [between(row.bias, signedMw), "95% interval"]] } })],
+        heading: title(row.segment), lines: [[signedMw(row.bias.value), "bias"], ...intervalLine(between(row.bias, signedMw))] } })],
       ["Best baseline", (row) => percent(row.baseline_wape.latest_same_hour, 2), true],
       ["Removed", (row) => row.skill.latest_same_hour ? percent(row.skill.latest_same_hour.value, 0) : "–", true],
     ], rows));

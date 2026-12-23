@@ -10,11 +10,11 @@ import numpy as np
 from texas_grid.model import BASELINES, CUTOFF_HOUR
 from texas_grid.stats import (
     DieboldMariano,
+    Estimate,
     Floats,
-    Interval,
     block_weights,
     diebold_mariano,
-    ratio_interval,
+    ratio_estimate,
 )
 
 SEGMENTS = {
@@ -62,12 +62,12 @@ class Accuracy:
     hours: int
     days: int
     mean_demand: float
-    mae: Interval
-    wape: Interval
+    mae: Estimate
+    wape: Estimate
     mape: float
-    bias: Interval
+    bias: Estimate
     baseline_wape: dict[str, float]
-    skill: dict[str, Interval]
+    skill: dict[str, Estimate]
 
 
 # Every forecast is judged on the same hours: those where the actual, the ERCOT forecast and all
@@ -125,16 +125,16 @@ def _summarise(
         return values
 
     hours, actual, own = daily("hours"), daily("actual"), daily("abs_forecast")
-    mae = ratio_interval(own, hours, weights)
-    wape = ratio_interval(own, actual, weights)
-    bias = ratio_interval(daily("error"), hours, weights)
+    mae = ratio_estimate(own, hours, weights)
+    wape = ratio_estimate(own, actual, weights)
+    bias = ratio_estimate(daily("error"), hours, weights)
     assert mae and wape and bias, "a segment has at least one hour"
     skill = {}
     baseline_wape = {}
     for name in BASELINES:
         reference = daily(f"abs_{name}")
         baseline_wape[name] = float(reference.sum() / actual.sum())
-        score = ratio_interval(own, reference, weights, complement=True)
+        score = ratio_estimate(own, reference, weights, complement=True)
         if score is not None:
             skill[name] = score
     return Accuracy(

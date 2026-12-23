@@ -78,7 +78,7 @@ The analysis is SQL, in [`src/texas_grid/sql`](src/texas_grid/sql). Python does 
 - **Which demand.** The "comparable" series uses the sum of zones on the days of the break described above and the reported total otherwise. The application can switch to the reported total throughout.
 - **Load shed.** 71 hours in February 2021 are left out, because demand was cut by order. A switch includes them.
 - **Load and ramp bands use the forecast, not the outcome.** Sorting hours by actual demand would sort them by forecast error.
-- **Intervals** come from a bootstrap over blocks of 14 days. Errors on neighbouring days are correlated, and treating hours as independent would give intervals that are far too narrow. The Diebold-Mariano test allows for the same correlation.
+- **Intervals** come from a bootstrap over blocks of 14 days. Errors on neighbouring days are correlated, and treating hours as independent would give intervals that are far too narrow. The Diebold-Mariano test allows for the same correlation. Data in fewer than six blocks, about ten weeks, gets neither: in a simulation, intervals from two blocks covered the truth 68% of the time instead of 95%.
 
 ## Limits
 
