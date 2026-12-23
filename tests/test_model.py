@@ -160,3 +160,12 @@ def test_holidays_follow_their_rules():
     assert days[date(2021, 2, 15)] == "Presidents' Day"
     assert date(2021, 6, 19) in days
     assert date(2020, 6, 19) not in holidays(2020)
+
+
+def test_holiday_on_a_sunday_takes_the_monday_too():
+    assert holidays(2016)[date(2016, 12, 26)] == "Christmas Day (observed)"
+    assert holidays(2023)[date(2023, 1, 2)] == "New Year's Day (observed)"
+    assert holidays(2021)[date(2021, 7, 5)] == "Independence Day (observed)"
+    # Saturday holidays have no working day of their own to lose.
+    assert date(2020, 7, 3) not in holidays(2020)
+    assert date(2020, 7, 6) not in holidays(2020)

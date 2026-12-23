@@ -75,9 +75,9 @@ Against the strongest baseline, the latest known value for the same clock hour.
 
 | Demand | 2016 | 2026 | Change |
 | --- | ---: | ---: | ---: |
-| Lowest hour of the day | 31,937 MW | 48,663 MW (48,349 to 48,920) | +52% |
-| Daily mean | 40,655 MW | 57,457 MW (57,143 to 57,737) | +41% |
-| Highest hour of the day | 48,871 MW | 66,297 MW (65,828 to 66,964) | +36% |
+| Lowest hour of the day | 31,938 MW | 48,662 MW (48,348 to 48,919) | +52% |
+| Daily mean | 40,653 MW | 57,456 MW (57,142 to 57,736) | +41% |
+| Highest hour of the day | 48,873 MW | 66,295 MW (65,824 to 66,964) | +36% |
 
 ## Mean demand by weather zone
 
@@ -116,13 +116,13 @@ Over the part of the year that every year has. Not adjusted for weather.
 | 2021-02-10 to 2021-02-15 | +2,340 GWh | +53% | 90% | temperature |
 | 2025-02-18 to 2025-02-22 | +1,951 GWh | +46% | 103% | temperature |
 | 2024-01-14 to 2024-01-17 | +1,929 GWh | +48% | 102% | temperature |
-| 2022-12-22 to 2022-12-26 | +1,651 GWh | +43% | 89% | temperature |
+| 2022-12-22 to 2022-12-26 | +1,647 GWh | +43% | 89% | temperature |
 | 2026-01-24 to 2026-01-27 | +1,431 GWh | +40% | 115% | temperature, winter storm |
 | 2023-01-30 to 2023-02-03 | +1,382 GWh | +35% | 97% | temperature |
 | 2025-01-19 to 2025-01-22 | +1,242 GWh | +35% | 105% | temperature |
 | 2017-12-31 to 2018-01-04 | +1,241 GWh | +36% | 99% | temperature |
 | 2022-02-23 to 2022-02-26 | +1,215 GWh | +34% | 84% | temperature |
-| 2017-01-05 to 2017-01-08 | +1,121 GWh | +44% | 85% | temperature |
+| 2017-01-05 to 2017-01-08 | +1,117 GWh | +44% | 84% | temperature |
 
 | Days | Energy | Against usual | In the forecast | Candidate causes |
 | --- | ---: | ---: | ---: | ---: |

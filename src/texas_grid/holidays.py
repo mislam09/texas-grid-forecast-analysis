@@ -2,7 +2,7 @@
 
 from datetime import date, timedelta
 
-_MONDAY, _THURSDAY = 0, 3
+_MONDAY, _THURSDAY, _SUNDAY = 0, 3, 6
 _JUNETEENTH_FEDERAL_SINCE = 2021
 
 
@@ -17,7 +17,11 @@ def _last_monday_of_may(year: int) -> date:
 
 
 def holidays(year: int) -> dict[date, str]:
-    """Actual dates, not observed ones. A holiday on a weekend already has weekend demand."""
+    """Actual dates, and the Monday after when a major holiday falls on a Sunday.
+
+    Since 2015 demand on each of those five Mondays was below what its temperature explains. Other
+    observed days show no clear drop and stay ordinary days.
+    """
     thanksgiving = _nth_weekday(year, 11, _THURSDAY, 4)
     days = {
         date(year, 1, 1): "New Year's Day",
@@ -34,4 +38,8 @@ def holidays(year: int) -> dict[date, str]:
     }
     if year >= _JUNETEENTH_FEDERAL_SINCE:
         days[date(year, 6, 19)] = "Juneteenth"
+    for month, day in ((1, 1), (7, 4), (12, 25)):
+        actual = date(year, month, day)
+        if actual.weekday() == _SUNDAY:
+            days[actual + timedelta(days=1)] = f"{days[actual]} (observed)"
     return days
