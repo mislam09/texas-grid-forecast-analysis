@@ -1,0 +1,214 @@
+import hashlib
+
+import duckdb
+import pytest
+from conftest import run
+
+from texas_grid import model, pipeline, warehouse
+from texas_grid.config import Paths
+from texas_grid.publish import TABLES
+
+FILE = "EIA930_BALANCE_2024_Jul_Dec.csv"
+LATER = "Wed, 01 Jan 2025 12:00:00 GMT"
+LATER_STILL = "Thu, 02 Jan 2025 12:00:00 GMT"
+
+
+@pytest.fixture
+def paths(tmp_path) -> Paths:
+    return Paths(tmp_path / "data")
+
+
+def contents(paths: Paths, skip: tuple[str, ...] = ()) -> dict[str, str]:
+    """A digest of every published table, independent of row order."""
+    digests = {}
+    with duckdb.connect(str(paths.published), read_only=True) as connection:
+        for table in TABLES:
+            if table not in skip:
+                rows = connection.execute(f"FROM {table}").fetchall()
+                text = "\n".join(sorted(map(repr, rows)))
+                digests[table] = hashlib.sha256(text.encode()).hexdigest()
+    return digests
+
+
+def query(paths: Paths, sql: str) -> list[tuple]:
+    with duckdb.connect(str(paths.published), read_only=True) as connection:
+        return connection.execute(sql).fetchall()
+
+
+def statuses(record: pipeline.RunRecord) -> dict[str, str]:
+    return {step.name: step.status for step in record.steps}
+
+
+def first_demand(source) -> tuple[str, str]:
+    """The line of 1 October 2024, hour 1, and the same line with 1,234 MW more demand."""
+    line = next(
+        line
+        for line in source.files[FILE].decode().splitlines()
+        if line.startswith("ERCO,10/01/2024,1,")
+    )
+    cells = line.split(",")
+    demand = cells[6]
+    cells[6] = str(int(demand) + 1234)
+    return line, ",".join(cells)
+
+
+def test_second_run_does_nothing(paths, source):
+    first = run(paths, source)
+    assert first.status == "succeeded"
+    assert first.did_work
+    before = paths.published.stat()
+    second = run(paths, source)
+    assert second.status == "succeeded"
+    assert not second.did_work
+    assert set(statuses(second).values()) == {"succeeded", "skipped"}
+    assert statuses(second)["fetch"] == "succeeded"
+    after = paths.published.stat()
+    assert (after.st_ino, after.st_mtime_ns) == (before.st_ino, before.st_mtime_ns)
+
+
+def test_revised_value_is_replaced_and_remembered(paths, source):
+    run(paths, source)
+    old, new = first_demand(source)
+    source.edit(FILE, old, new, LATER)
+    record = run(paths, source, recheck=True)
+    assert "1 files loaded" in next(step.detail for step in record.steps if step.name == "load")
+    ((series, before, after, kind),) = query(
+        paths, "SELECT series, old_value, new_value, kind FROM revision"
+    )
+    assert (series, kind, after - before) == ("demand", "corrected", 1234)
+    ((stored,),) = query(
+        paths, "SELECT demand_total FROM hour_fact WHERE utc_end = '2024-10-01 06:00'"
+    )
+    assert stored == after
+
+
+def test_withdrawn_and_filled_values_are_told_apart(paths, source):
+    run(paths, source)
+    old, _ = first_demand(source)
+    cells = old.split(",")
+    blank = ",".join([*cells[:6], "", *cells[7:]])
+    source.edit(FILE, old, blank, LATER)
+    run(paths, source, recheck=True)
+    source.edit(FILE, blank, old, LATER_STILL)
+    run(paths, source, recheck=True)
+    demand = float(cells[6])
+    assert query(
+        paths, "SELECT sequence, old_value, new_value, kind FROM revision ORDER BY sequence"
+    ) == [(2, demand, None, "withdrawn"), (3, None, demand, "filled")]
+
+
+def test_hours_that_are_only_new_are_not_revisions(paths, source):
+    whole = source.files[FILE]
+    lines = whole.splitlines(keepends=True)
+    source.put(FILE, b"".join(lines[:-24]), "Mon, 30 Dec 2024 12:00:00 GMT")
+    run(paths, source)
+    source.put(FILE, whole, LATER)
+    run(paths, source, recheck=True)
+    assert query(paths, "SELECT count(*) FROM revision") == [(0,)]
+
+
+def test_rebuild_and_fresh_start_give_the_same_tables(paths, source, tmp_path):
+    run(paths, source)
+    old, new = first_demand(source)
+    source.edit(FILE, old, new, LATER)
+    run(paths, source, recheck=True)
+    incremental = contents(paths)
+
+    record = run(paths, source, offline=True, rebuild=True)
+    assert set(statuses(record).values()) == {"succeeded"}
+    assert contents(paths) == incremental
+
+    fresh = Paths(tmp_path / "fresh")
+    run(fresh, source)
+    history = ("revision", "loaded_snapshot")
+    assert contents(fresh, history) == {
+        table: digest for table, digest in incremental.items() if table not in history
+    }
+
+
+def test_interrupted_load_changes_nothing_visible_and_resumes(paths, source, monkeypatch):
+    apply = warehouse._apply
+    loaded = []
+
+    def fail_on_third(connection, partition, snapshot, parsed):
+        apply(connection, partition, snapshot, parsed)
+        loaded.append(partition.key)
+        if len(loaded) == 3:
+            raise KeyboardInterrupt
+
+    monkeypatch.setattr(warehouse, "_apply", fail_on_third)
+    with pytest.raises(KeyboardInterrupt):
+        run(paths, source)
+    assert not paths.published.exists()
+    monkeypatch.setattr(warehouse, "_apply", apply)
+
+    record = run(paths, source)
+    # The third file was rolled back with its transaction, so two of eleven are not repeated.
+    assert "9 files loaded" in next(step.detail for step in record.steps if step.name == "load")
+    with duckdb.connect(str(paths.warehouse), read_only=True) as connection:
+        runs = connection.execute("SELECT status FROM pipeline_run ORDER BY started_at").fetchall()
+    assert runs == [("failed",), ("succeeded",)]
+
+
+def test_failed_analysis_keeps_the_last_results_and_is_retried(paths, source, monkeypatch):
+    run(paths, source)
+    before = contents(paths)
+    old, new = first_demand(source)
+    source.edit(FILE, old, new, LATER)
+
+    def broken(_):
+        raise RuntimeError("no")
+
+    with monkeypatch.context() as patch:
+        patch.setattr(model, "build", broken)
+        with pytest.raises(pipeline.StepFailed, match="model"):
+            run(paths, source, recheck=True)
+    assert contents(paths) == before
+    record = run(paths, source)
+    assert statuses(record)["load"] == "skipped"
+    assert statuses(record)["model"] == "succeeded"
+    assert contents(paths) != before
+
+
+def test_drift_in_one_file_keeps_its_old_values_and_updates_the_rest(paths, source):
+    run(paths, source)
+    old, new = first_demand(source)
+    source.edit(FILE, old, new, LATER)
+    zones = "EIA930_SUBREGION_2024_Jul_Dec.csv"
+    source.edit(zones, '"Sub-Region"', '"Zone"', LATER)
+    record = run(paths, source, recheck=True)
+    assert record.status == "partial"
+    assert statuses(record)["load"] == "partial"
+    assert "missing: Sub-Region" in record.problems[0]
+    assert query(paths, "SELECT count(*) FROM revision") == [(1,)]
+    assert query(paths, "SELECT count(demand_zones) > 900 FROM hour_fact") == [(True,)]
+    assert query(paths, "SELECT result FROM quality_check WHERE check_id = 'schema'") == [("fail",)]
+    # Nothing new arrives, and the problem is still reported.
+    assert run(paths, source).status == "partial"
+
+
+def test_unreachable_source_still_reports_and_keeps_results(paths, source):
+    run(paths, source)
+    before = contents(paths)
+    source.faults = {name: ["503"] * 4 for name in source.files}
+    record = run(paths, source, recheck=True)
+    assert record.status == "partial"
+    assert len(record.problems) == len(source.files)
+    assert contents(paths) == before
+
+
+def test_nothing_to_start_from_is_an_error(paths, source):
+    source.faults = {name: ["503"] * 4 for name in source.files}
+    with pytest.raises(pipeline.StepFailed, match="no file could be fetched"):
+        run(paths, source)
+
+
+def test_two_runs_cannot_share_a_data_directory(paths, source):
+    with pipeline._exclusive(paths), pytest.raises(pipeline.AlreadyRunning):
+        run(paths, source)
+
+
+def test_steps_run_after_what_they_depend_on():
+    order = [step.name for step in pipeline._ordered(pipeline.STEPS)]
+    for step in pipeline.STEPS:
+        assert all(order.index(name) < order.index(step.name) for name in step.after)
