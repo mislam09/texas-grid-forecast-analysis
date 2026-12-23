@@ -401,8 +401,11 @@ def _event_table(connection: duckdb.DuckDBPyConnection, condition: str) -> list[
     rows = connection.execute(
         f"""
         SELECT first_day, last_day, deviation_gwh, deviation_percent, anticipated_percent,
-               coalesce((SELECT string_agg(kind, ', ' ORDER BY kind) FROM event_candidate AS c
-                         WHERE c.event_id = e.event_id), 'none recorded')
+               coalesce(nullif(concat_ws(', ',
+                   (SELECT string_agg(kind, ', ' ORDER BY kind) FROM event_candidate AS c
+                    WHERE c.event_id = e.event_id),
+                   CASE WHEN NOT temperature_known THEN 'temperature not available' END), ''),
+                   'none recorded')
         FROM anomaly_event AS e WHERE {condition} ORDER BY abs(deviation_gwh) DESC LIMIT 10
         """
     ).fetchall()

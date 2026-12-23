@@ -123,6 +123,60 @@ def test_a_series_that_stops_is_reported(warehouse, series, hours, expected):
     assert (state == "fail") == (("gap", "fail", hours) in expected)
 
 
+EXTRA_HOUR = 1
+"""3 November 2024, when the clocks went back, is in every period below."""
+
+
+@pytest.mark.parametrize(
+    ("stations", "days", "expected"),
+    [
+        ("%", 0, []),
+        # NOAA publishes two to three weeks after the day.
+        ("%", 21, [("No temperature", "info", 21 * 24 + EXTRA_HOUR)]),
+        ("%", 22, [("No temperature", "warn", 22 * 24 + EXTRA_HOUR)]),
+        # Without Corpus Christi, 8% of the weight, there is still a figure for Texas.
+        ("%12924", 22, [("Temperature from some stations only", "warn", 22 * 24 + EXTRA_HOUR)]),
+    ],
+)
+def test_temperature_that_stops_is_reported(warehouse, stations, days, expected):
+    warehouse.execute(
+        "DELETE FROM observation WHERE series LIKE 'tm' || ? AND ts > '2024-11-10'::DATE - ?",
+        [stations, days],
+    )
+    model.build(warehouse)
+    quality.build(warehouse)
+    found = warehouse.execute(
+        """SELECT title, severity, hours FROM quality_finding
+        WHERE check_id = 'temperature' AND last_hour = ?""",
+        [LAST_HOUR],
+    ).fetchall()
+    assert found == expected
+
+
+def test_a_cold_spell_without_temperature_data_does_not_claim_there_was_none(warehouse):
+    known = "SELECT first_day, temperature_known FROM anomaly_event ORDER BY first_hour"
+    assert warehouse.execute(known).fetchall() == [
+        (date(2021, 2, 11), True),
+        (date(2021, 2, 18), True),
+    ]
+    warehouse.execute(
+        """DELETE FROM observation
+        WHERE series LIKE 'tm%' AND ts BETWEEN '2021-02-19' AND '2021-03-01'"""
+    )
+    model.build(warehouse)
+    quality.build(warehouse)
+    anomalies.build(warehouse)
+    # The second event has a temperature for its first day only.
+    assert warehouse.execute(known).fetchall() == [
+        (date(2021, 2, 11), True),
+        (date(2021, 2, 18), False),
+    ]
+    days = {day.operating_day: day.temperature_known for day in worst_days(warehouse, FEBRUARY, 99)}
+    assert days[date(2021, 2, 18)]
+    assert not days[date(2021, 2, 19)]
+    assert "temperature not available" in report_after_publishing(warehouse)
+
+
 def test_accuracy_matches_a_plain_calculation(published):
     rows = published.execute(
         """SELECT demand_total, forecast FROM hour_fact

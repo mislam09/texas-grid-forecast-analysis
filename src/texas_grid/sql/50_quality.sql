@@ -50,6 +50,10 @@ shape AS (
     WHERE forecast IS NOT NULL AND demand_total IS NOT NULL
     GROUP BY operating_day
 ),
+weather AS (
+    SELECT (SELECT max(day) FROM weather_day WHERE all_stations) AS last_complete,
+           (SELECT max(operating_day) FROM day_fact WHERE demand_hours > 0) AS last_demand
+),
 issue AS (
     SELECT 'gap' AS check_id, series, utc_end,
            CASE WHEN series IN ('demand', 'forecast') THEN 'fail' ELSE 'warn' END AS severity,
@@ -95,6 +99,15 @@ issue AS (
     FROM (SELECT *, count(*) OVER (PARTITION BY series, value, run) AS length FROM repeated)
     WHERE length >= 4
     UNION ALL
+    SELECT 'temperature', 'temperature', h.utc_end,
+           CASE WHEN h.operating_day > last_complete
+                 AND last_demand - last_complete <= $temperature_delay_days THEN 'info' ELSE 'warn' END,
+           CASE WHEN w.day IS NULL THEN 'No temperature'
+                ELSE 'Temperature from some stations only' END, NULL
+    FROM hour_fact AS h JOIN day_fact AS d USING (operating_day) CROSS JOIN weather
+    LEFT JOIN weather_day AS w ON w.day = h.operating_day
+    WHERE d.demand_hours > 0 AND w.all_stations IS NOT TRUE
+    UNION ALL
     SELECT 'forecast_shift', 'forecast', h.utc_end, 'warn',
            'Forecast fits demand better when moved by one hour', NULL
     FROM shape AS s JOIN hour_fact AS h USING (operating_day)
@@ -131,6 +144,7 @@ WITH checks(check_id, name, method) AS (
     ('series_break', 'Change of definition', 'Zones and total differ on average for a week or more'),
     ('spike', 'Spikes', 'One hour more than ' || $spike_mw || ' MW above or below both neighbours'),
     ('flat', 'Stuck values', 'Four or more equal hours in a row'),
+    ('temperature', 'Temperature', 'Every day with demand has one from all stations. It may be ' || $temperature_delay_days || ' days late'),
     ('forecast_shift', 'Shifted forecast', 'Error spread halves when the day moves by one hour'),
     ('quarantine', 'Rejected rows and cells', 'Bad timestamps, duplicates, non-numbers, implausible values')
 )

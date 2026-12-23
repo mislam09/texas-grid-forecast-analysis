@@ -32,7 +32,11 @@ measured AS (
            count(*) FILTER (x.curtailed)::INTEGER AS curtailed_hours,
            -- 100% means the day-ahead forecast had the whole deviation, 0% none of it.
            100 * sum(x.forecast - x.expected ORDER BY x.utc_end)
-               / sum(x.demand - x.expected ORDER BY x.utc_end) AS anticipated_percent
+               / sum(x.demand - x.expected ORDER BY x.utc_end) AS anticipated_percent,
+           -- Without it, no candidate cause named temperature means nothing.
+           (SELECT count(*) FROM weather_day AS w WHERE w.day BETWEEN min(x.operating_day)
+                                                                  AND max(x.operating_day))
+               = max(x.operating_day) - min(x.operating_day) + 1 AS temperature_known
     FROM grouped AS g
     JOIN hour_expectation AS x ON x.utc_end BETWEEN g.first_hour AND g.last_hour
     GROUP BY g.direction, g.first_hour, g.last_hour, g.unusual_hours

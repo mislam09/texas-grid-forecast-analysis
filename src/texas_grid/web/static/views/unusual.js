@@ -6,7 +6,8 @@ import { hourly } from "./hourly.js";
 
 const amount = (value) => `${value > 0 ? "+" : ""}${value.toFixed(0)}%`;
 const energy = (value) => `${value > 0 ? "+" : ""}${whole.format(value)} GWh`;
-const causes = ({ candidates }) => candidates.map(({ kind }) => kind).join(", ") || "none on record";
+const causes = ({ candidates, temperature_known }) =>
+  [...candidates.map(({ kind }) => kind), temperature_known ? [] : "temperature not available"].flat().join(", ") || "none on record";
 
 export async function render({ get, period, meta, parameters, navigate }) {
   const [events, days] = await Promise.all([get("events", period), get("unexplained-days", period)]);
@@ -79,7 +80,9 @@ async function detail(get, event) {
         event.candidates.length
           ? h("ul", { class: "candidates" }, event.candidates.map(({ evidence, source_url }) =>
             h("li", {}, evidence, source_url ? [" ", h("a", { href: source_url, rel: "noreferrer" }, "Source")] : null)))
-          : h("p", { class: "note" }, "Nothing on record coincided: no holiday, no notable temperature, no listed event and no data problem."))),
+          : h("p", { class: "note" }, `Nothing on record coincided: no holiday, ${event.temperature_known ? "no notable temperature, " : ""}no listed event and no data problem.`),
+        event.temperature_known ? null : h("p", { class: "note" },
+          "Temperature is not available for every day of this event, so it is not ruled out. NOAA publishes it two to three weeks after the day."))),
     ...hourly(`Demand during the event of ${formatDays(event.first_day, event.last_day)}`, hours, {
       height: 300,
       shades: [{ from: instant(event.first_hour) - 3_600_000, to: instant(event.last_hour), label: "Event" }],

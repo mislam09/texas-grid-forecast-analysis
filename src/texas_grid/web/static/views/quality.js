@@ -9,7 +9,7 @@ const SHAPES = {
   info: "M7 6.5V11M7 3.8v.2",
   pass: "M3.8 7.4l2.2 2.2 4.3-5",
 };
-const series = { demand: "Demand", forecast: "Forecast", net_generation: "Net generation", zones: "Zones" };
+const series = { demand: "Demand", forecast: "Forecast", net_generation: "Net generation", zones: "Zones", temperature: "Temperature" };
 
 const status = (state) => h("span", { class: "status" },
   s("svg", { viewBox: "0 0 14 14", "aria-hidden": "true" },

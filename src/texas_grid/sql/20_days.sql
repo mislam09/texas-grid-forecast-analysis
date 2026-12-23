@@ -13,7 +13,8 @@ WITH daily AS (
 weighted AS (
     -- Fractions are added in a fixed order. In the order threads happen to finish, the last digits
     -- would differ from one build to the next.
-    SELECT day, sum(weight ORDER BY station) AS coverage,
+    SELECT day, count(*) = (SELECT count(*) FROM station_weight) AS all_stations,
+           sum(weight ORDER BY station) AS coverage,
            sum(weight * tmax ORDER BY station) / coverage AS tmax,
            sum(weight * tmin ORDER BY station) / coverage AS tmin,
            sum(weight * (tmax + tmin) / 2 ORDER BY station) / coverage AS tmean
@@ -21,7 +22,7 @@ weighted AS (
     WHERE tmax IS NOT NULL AND tmin IS NOT NULL
     GROUP BY day
 )
-SELECT w.day, w.tmax, w.tmin, w.tmean, n.normal, w.tmean - n.normal AS departure
+SELECT w.day, w.all_stations, w.tmax, w.tmin, w.tmean, n.normal, w.tmean - n.normal AS departure
 FROM weighted AS w
 JOIN LATERAL (
     -- What is usual for the time of year: all days within 15 days of this date, in any year.

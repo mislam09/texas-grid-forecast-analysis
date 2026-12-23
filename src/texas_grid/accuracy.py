@@ -210,6 +210,7 @@ class WorstDay:
     bias: float
     explanations: Sequence[str]
     """Events, weather and data problems on that day, as candidates."""
+    temperature_known: bool
 
 
 def worst_days(
@@ -245,7 +246,8 @@ def worst_days(
               AND (q.check_id <> 'series_break' OR $basis = 'reported')
         )
         SELECT d.operating_day, d.mae, d.bias,
-               coalesce(list_sort(list(r.reason) FILTER (r.reason IS NOT NULL)), [])
+               coalesce(list_sort(list(r.reason) FILTER (r.reason IS NOT NULL)), []),
+               d.operating_day IN (SELECT day FROM weather_day)
         FROM daily AS d LEFT JOIN reasons AS r USING (operating_day)
         GROUP BY ALL ORDER BY d.mae DESC LIMIT {int(limit)}
         """,

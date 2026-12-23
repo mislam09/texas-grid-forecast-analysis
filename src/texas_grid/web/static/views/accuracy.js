@@ -32,6 +32,9 @@ const TITLES = {
 /** Null when the data is too short for an interval. */
 const between = ({ low, high }, format) => low === null ? null : `${format(low)} to ${format(high)}`;
 
+const coincided = ({ explanations, temperature_known }) =>
+  [...explanations, temperature_known ? [] : "temperature not available"].flat().join("; ") || "nothing on record";
+
 const intervalLine = (text) => text ? [[text, "95% interval"]] : [];
 
 export async function render({ get, scope, meta, parameters, navigate }) {
@@ -173,7 +176,7 @@ async function dayByDay({ get, worst, day, basis, navigate }) {
       ["Day", (row) => h("button", { type: "button", class: "nowrap", onclick: () => open(row.operating_day) }, formatDay(row.operating_day))],
       ["Mean error", (row) => mw(row.mae), true],
       ["Bias", (row) => signedMw(row.bias), true],
-      ["Coincided with", (row) => row.explanations.join("; ") || "nothing on record"],
+      ["Coincided with", coincided],
     ], worst, (row) => ({ "data-active": row.operating_day === chosen })));
     const hours = await get("hours", { from: shiftDay(chosen, -1), to: shiftDay(chosen, 1), basis });
     panel.replaceChildren(
