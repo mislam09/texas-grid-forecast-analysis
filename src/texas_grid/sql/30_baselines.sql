@@ -5,9 +5,11 @@
 -- D-1; the pipeline uses 10 (the ERCOT day-ahead market closes at 10:00 Central) and also computes
 -- 0 and 24 to show how much the assumption matters.
 --
--- $basis 'reported' measures demand by the reported total throughout. 'comparable' uses the sum of
--- zones on the days when the reported total leaves out load that the zones and the forecast include
--- (see 15_series_break.sql).
+-- $basis says how demand is measured (see 10_hours.sql for the background):
+--   comparable     as the forecast counts it: the sum of zones on the days when they and the forecast
+--                  include battery charging and the reported total does not, otherwise the total
+--   reported       the reported total throughout
+--   with_charging  the reported total with battery charging added back
 --
 -- Hours are matched by local clock time. When the clock changes, the missing spring hour takes the
 -- hour before it and both autumn 1 a.m. hours match the same reference hour.
@@ -15,8 +17,9 @@
 INSERT INTO evaluation_hour
 WITH actual AS (
     SELECT utc_end, operating_day, clock_hour, fold, forecast, curtailed,
-           CASE WHEN $basis = 'comparable' AND b.operating_day IS NOT NULL
-                THEN demand_zones ELSE demand_total END AS demand
+           CASE WHEN $basis = 'comparable' AND b.operating_day IS NOT NULL THEN demand_zones
+                WHEN $basis = 'with_charging' THEN demand_with_charging
+                ELSE demand_total END AS demand
     FROM hour_fact LEFT JOIN series_break_day AS b USING (operating_day)
 ),
 rolling AS (

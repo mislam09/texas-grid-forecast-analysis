@@ -139,7 +139,7 @@ def test_miss_in_the_reported_total_is_traced_to_the_data(published):
     """After 23 October 2024 the reported total is too low. Scoring against the zones avoids that,
     so there the data is no explanation."""
     november = Scope(date(2024, 11, 1), date(2024, 11, 7), basis="reported")
-    problem = "Data: reported total leaves out load that the zones include"
+    problem = "Data: zones and reported total do not count the same load"
     assert all(problem in day.explanations for day in worst_days(published, november))
     corrected = worst_days(published, Scope(november.first_day, november.last_day))
     assert corrected
@@ -209,6 +209,24 @@ def test_one_disaster_does_not_bend_the_temperature_curve():
     assert coefficients[1] == pytest.approx(1_500, abs=25)
     assert abs(plain[1] - 1_500) > 100
     assert weights[hottest].max() < 0.1
+
+
+def test_report_names_battery_charging_only_when_it_matches(warehouse):
+    assert "The difference is battery charging." in report_after_publishing(warehouse)
+    warehouse.execute(
+        "UPDATE observation SET value = -500 WHERE series = 'gen_unknown_storage' AND value < 0"
+    )
+    assert "does not explain the difference" in report_after_publishing(warehouse)
+
+
+def report_after_publishing(warehouse) -> str:
+    model.build(warehouse)
+    quality.build(warehouse)
+    warehouse.execute(
+        """CREATE OR REPLACE TEMP TABLE publication AS
+        SELECT min(operating_day) AS first_day, max(operating_day) AS last_day FROM hour_fact"""
+    )
+    return report(warehouse)
 
 
 def test_report_works_without_a_complete_year(published):

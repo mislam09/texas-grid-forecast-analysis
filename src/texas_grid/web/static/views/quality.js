@@ -52,15 +52,23 @@ function overview(days, checks, navigate) {
     ], checks));
 }
 
+const cause = ({ is_charging, charging_mw, charging_correlation }) => is_charging
+  ? `That is battery charging, ${mw(charging_mw)} on average, with an hourly correlation of ${charging_correlation.toFixed(3)}. The zones and the forecast count it as demand; the reported total does not. ` : "";
+
 function definition(gap, breaks) {
   if (gap.length < 2) return null;
   return h("section", {},
     h("h2", {}, "Do the zones add up to the total?"),
     h("p", { class: "lede" }, "Sum of the eight weather zones minus the reported total, daily mean. A lasting gap means the two count different things. ",
-      breaks.map(({ first_day, last_day, gap_mw }) =>
-        `From ${formatDays(first_day, last_day)} the difference averages ${signedMw(gap_mw)}. On those days the comparable series uses the zones. `)),
-    lines("Zones minus reported total", {
-      series: [{ name: "zones minus total", color: "var(--demand)", points: gap.map((row) => [instant(row.operating_day), row.gap_mw]) }],
+      breaks.map((row) =>
+        `From ${formatDays(row.first_day, row.last_day)} the difference averages ${signedMw(row.gap_mw)}. ${cause(row)}On those days the forecast is judged by the zones. `)),
+    h("p", { class: "note" }, "Where charging continues and there is no gap, the zones leave it out as well."),
+    legend([["Zones minus reported total", "var(--demand)"], ["Battery charging", "var(--forecast)"]]),
+    lines("Zones minus reported total, and battery charging", {
+      series: [
+        { name: "zones minus total", color: "var(--demand)", points: gap.map((row) => [instant(row.operating_day), row.gap_mw]) },
+        { name: "battery charging", color: "var(--forecast)", points: gap.map((row) => [instant(row.operating_day), row.charging_mw]) },
+      ],
       format: mw, time: true, zero: true, height: 220, heading: (time) => formatDay(new Date(time).toISOString().slice(0, 10)),
     }));
 }

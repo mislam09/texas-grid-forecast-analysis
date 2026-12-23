@@ -16,7 +16,9 @@ def warehouse(built):
         yield connection
 
 
-def baselines(connection, day: str, cutoff_hour: int = 10, basis: str = "reported") -> list[tuple]:
+def baselines(
+    connection, day: str, cutoff_hour: int = 10, basis: str = "comparable"
+) -> list[tuple]:
     return connection.execute(
         f"""SELECT utc_end, {COLUMNS} FROM evaluation_hour
         WHERE operating_day = $day AND cutoff_hour = $cutoff_hour AND basis = $basis
@@ -139,6 +141,40 @@ def test_comparable_basis_changes_only_the_break(published):
         """
     ).fetchall()
     assert rows == [(False, True, False), (True, False, True)]
+
+
+def test_the_break_is_battery_charging_hour_by_hour(published):
+    ((hours, correlation, apart, is_charging),) = published.execute(
+        """SELECT charging_hours, charging_correlation, unexplained_mw, is_charging
+        FROM series_break"""
+    ).fetchall()
+    assert hours > 400
+    assert correlation > 0.98
+    assert apart < 60
+    assert is_charging
+
+
+def test_charging_is_added_back_from_either_form_and_never_guessed(warehouse):
+    """EIA first gave charging a column of its own and later one net column for all batteries."""
+    own, net, discharging, blank = (datetime(2024, 11, 5, hour) for hour in (10, 11, 12, 13))
+    set_value = "UPDATE observation SET value = ? WHERE series = ? AND ts = ?"
+    for hour, storage, battery in (
+        (own, -700, 300), (net, None, -900), (discharging, None, 1200), (blank, None, None)
+    ):  # fmt: skip
+        warehouse.execute(set_value, [storage, "gen_unknown_storage", hour])
+        warehouse.execute(set_value, [battery, "gen_battery", hour])
+    model.build(warehouse)
+    rows = warehouse.execute(
+        """SELECT charging, demand_with_charging - demand_total FROM hour_fact
+        WHERE utc_end BETWEEN ? AND ? ORDER BY utc_end""",
+        [own, blank],
+    ).fetchall()
+    assert rows == [(700, 700), (900, 900), (0, 0), (None, None)]
+    # Before EIA separated it, charging was part of the total.
+    assert warehouse.execute(
+        """SELECT count(charging), bool_and(demand_with_charging IS NOT DISTINCT FROM demand_total)
+        FROM hour_fact WHERE utc_end < '2024-10-23 06:00'"""
+    ).fetchall() == [(0, True)]
 
 
 def test_single_bad_day_is_not_a_change_of_definition(warehouse):

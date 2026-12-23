@@ -28,8 +28,9 @@
   <label>To <input type="date" name="to" required></label>
   <label data-only="accuracy">Demand measured by
     <select name="basis">
-      <option value="comparable">Comparable series</option>
-      <option value="reported">Reported total only</option>
+      <option value="comparable">What the forecast counts</option>
+      <option value="reported">Reported total</option>
+      <option value="with_charging">Total plus battery charging</option>
     </select>
   </label>
   <label class="check" data-only="accuracy"><input type="checkbox" name="curtailed"> Include the 2021 load shed</label>

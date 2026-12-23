@@ -35,3 +35,21 @@ SELECT unnest(generate_series(min(first_day), max(last_day), INTERVAL 1 DAY))::D
 FROM joined
 GROUP BY id
 HAVING max(last_day) - min(first_day) >= 7;
+
+-- Each break with the evidence on battery charging: if charging is what one figure includes and the
+-- other does not, the two agree hour by hour.
+CREATE OR REPLACE TABLE series_break AS
+WITH compared AS (
+    SELECT break_id, operating_day, demand_zones - demand_total AS gap, charging,
+           demand_zones - demand_total - charging AS unexplained
+    FROM series_break_day JOIN hour_fact USING (operating_day)
+)
+SELECT break_id, min(operating_day) AS first_day, max(operating_day) AS last_day, avg(gap) AS gap_mw,
+       count(unexplained)::INTEGER AS charging_hours, avg(charging) AS charging_mw,
+       median(abs(unexplained)) AS unexplained_mw,
+       -- Undefined, and not evidence, when one of the two does not vary.
+       CASE WHEN isfinite(corr(gap, charging)) THEN corr(gap, charging) END AS charging_correlation,
+       coalesce(charging_correlation >= $close_match, false) AS is_charging
+FROM compared
+GROUP BY break_id
+ORDER BY break_id;

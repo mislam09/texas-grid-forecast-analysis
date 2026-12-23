@@ -127,70 +127,75 @@ def _by_time_of_day(connection: duckdb.DuckDBPyConnection) -> list[str]:
     ]
 
 
-def _battery_evidence(connection: duckdb.DuckDBPyConnection, first: date, last: date) -> str:
-    """How the gap relates to battery charging, which EIA reports as negative output later on."""
-    (reported_from,) = single_row(
-        connection, "SELECT min(operating_day) FROM hour_fact WHERE battery IS NOT NULL"
-    )
-    (correlation,) = single_row(
+def _charging_evidence(connection: duckdb.DuckDBPyConnection, break_id: int) -> list[str]:
+    """Whether the difference is, hour by hour, the energy used to charge batteries."""
+    last, hours, charging, correlation, apart, is_charging = single_row(
         connection,
         """
-        WITH gap AS (
-            SELECT clock_hour, avg(demand_zones - demand_total) AS mw FROM hour_fact
-            WHERE operating_day BETWEEN $first AND $last GROUP BY clock_hour
-        ),
-        charging AS (
-            SELECT clock_hour, avg(-least(battery, 0)) AS mw FROM hour_fact
-            WHERE operating_day > $last GROUP BY clock_hour
-        )
-        SELECT corr(gap.mw, charging.mw) FROM gap JOIN charging USING (clock_hour)
+        SELECT last_day, charging_hours, charging_mw, charging_correlation, unexplained_mw,
+               is_charging
+        FROM series_break WHERE break_id = ?
         """,
-        {"first": first, "last": last},
+        [break_id],
     )
-    if reported_from is None or correlation is None:
-        return ""
-    return (
-        f" EIA's battery column has its first value on {reported_from:%-d %B %Y}. By hour of day,"
-        " the gap and the battery charging reported afterwards have a correlation of"
-        f" {correlation:.2f}. Charging is therefore the likely cause. This was not confirmed with"
-        " EIA or ERCOT."
+    if not is_charging:
+        return ["Battery charging does not explain the difference.", ""]
+    lines = [
+        "The difference is battery charging. In the same files EIA lists the energy used to charge"
+        f" batteries, {charging:,.0f} MW on average. Hour by hour it has a correlation of"
+        f" {correlation:.3f} with the difference over {hours:,} hours, and the two are typically"
+        f" {apart:,.0f} MW apart. The zones count charging as demand. The reported total does not.",
+        "",
+    ]
+    apart_after, charging_after = single_row(
+        connection,
+        """
+        SELECT avg(demand_zones - demand_total), avg(charging) FROM hour_fact
+        WHERE operating_day > ? AND demand_zones IS NOT NULL
+        """,
+        [last],
     )
+    if apart_after is not None and charging_after is not None:
+        lines += [
+            f"The difference ended because the zones changed. After {last:%-d %B %Y} the reported"
+            f" total still leaves charging out, {charging_after:,.0f} MW on average, and the zones"
+            f" now agree with it to {abs(apart_after):,.0f} MW.",
+            "",
+        ]
+    return lines
 
 
 def _series_break(connection: duckdb.DuckDBPyConnection) -> list[str]:
+    (last_day,) = single_row(connection, "SELECT last_day FROM publication")
     breaks = connection.execute(
-        """
-        SELECT min(operating_day), max(operating_day), avg(demand_zones - demand_total)
-        FROM hour_fact JOIN series_break_day USING (operating_day) GROUP BY break_id ORDER BY 1
-        """
+        "SELECT break_id, first_day, last_day, gap_mw FROM series_break ORDER BY first_day"
     ).fetchall()
     lines = []
-    for first, last, gap in breaks:
-        during = {
-            basis: accuracy(connection, Scope(first, last, basis=basis))
-            for basis in ("reported", "comparable")
-        }
-        year_before = accuracy(
-            connection, Scope(first - timedelta(days=365), first - timedelta(days=1))
-        )
+    for break_id, first, last, gap in breaks:
         lines += [
             "## A break in the demand series, not in the forecast",
             "",
             f"From {first:%-d %B %Y} to {last:%-d %B %Y} the reported total is on average"
-            f" {gap:,.0f} MW below the sum of the eight zones."
-            + _battery_evidence(connection, first, last),
+            f" {gap:,.0f} MW below the sum of the eight zones.",
+            "",
+            *_charging_evidence(connection, break_id),
+            "The error of the forecast shows which of the two it is meant to predict:",
             "",
         ]
-        rows = [
-            [label, _percent(result[0].wape), _megawatts(result[0].bias)]
-            for label, result in (
-                ("The year before", year_before),
-                ("During, against the reported total", during["reported"]),
-                ("During, against the sum of zones", during["comparable"]),
-            )
-            if result
-        ]
-        lines += _table(["Period", "Error", "Bias"], rows)
+        year_before = Scope(first - timedelta(days=365), first - timedelta(days=1))
+        after = last + timedelta(days=1)
+        rows = []
+        for period, demand, scope in (
+            ("The year before", "reported total", year_before),
+            ("During the break", "reported total", Scope(first, last, "reported")),
+            ("During the break", "sum of zones", Scope(first, last)),
+            ("Since then", "reported total", Scope(after, last_day)),
+            ("Since then", "with charging added", Scope(after, last_day, "with_charging")),
+        ):
+            result = accuracy(connection, scope)
+            if result:
+                rows.append([period, demand, _percent(result[0].wape), _megawatts(result[0].bias)])
+        lines += _table(["Period", "Against", "Error", "Bias"], rows)
     return lines
 
 

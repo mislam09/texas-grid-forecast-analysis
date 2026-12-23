@@ -67,7 +67,7 @@ class Period:
 
 def _scope(
     period: Annotated[Period, Depends()],
-    basis: Literal["comparable", "reported"] = "comparable",
+    basis: Literal["comparable", "reported", "with_charging"] = "comparable",
     curtailed: bool = False,
 ) -> Scope:
     return Scope(period.first, period.last, basis, curtailed)
@@ -254,7 +254,9 @@ def _add_exploration_routes(app: FastAPI) -> None:
                 "gap": rows(
                     connection,
                     f"""
-                    SELECT operating_day, avg(demand_zones - demand_total) AS gap_mw FROM hour_fact
+                    SELECT operating_day, avg(demand_zones - demand_total) AS gap_mw,
+                           avg(charging) AS charging_mw
+                    FROM hour_fact
                     WHERE {overlap} AND demand_zones IS NOT NULL AND demand_total IS NOT NULL
                     GROUP BY operating_day ORDER BY operating_day
                     """,
@@ -263,10 +265,7 @@ def _add_exploration_routes(app: FastAPI) -> None:
                 "breaks": rows(
                     connection,
                     """
-                    SELECT min(operating_day) AS first_day, max(operating_day) AS last_day,
-                           avg(demand_zones - demand_total) AS gap_mw
-                    FROM series_break_day JOIN hour_fact USING (operating_day)
-                    GROUP BY break_id HAVING last_day >= $first AND first_day <= $last
+                    FROM series_break WHERE last_day >= $first AND first_day <= $last
                     ORDER BY first_day
                     """,
                     period.parameters,

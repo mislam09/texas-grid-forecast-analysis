@@ -19,6 +19,7 @@ TABLES = (
     "anomaly_event",
     "event_candidate",
     "known_event",
+    "series_break",
     "series_break_day",
     "quality_finding",
     "quality_check",

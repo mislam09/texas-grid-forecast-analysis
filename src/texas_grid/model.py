@@ -12,12 +12,20 @@ BREAK_LIMIT_MW = 150
 """Mean daily gap between reported total and zone sum that counts as systematic. Outside the
 2024-2025 break the mean gap is under 50 MW in every year."""
 
+CLOSE_MATCH = 0.95
+"""Hourly correlation from which battery charging is taken to be what makes up such a gap."""
+
 WEIGHT_YEAR = 2020
 """First full year of demand by zone."""
 
 CUTOFF_HOUR = 10
 CUTOFF_HOURS = (0, CUTOFF_HOUR, 24)
-BASES = ("comparable", "reported")
+EVALUATED = (
+    *(("comparable", hour) for hour in CUTOFF_HOURS),
+    ("reported", CUTOFF_HOUR),
+    ("with_charging", CUTOFF_HOUR),
+)
+"""How demand is measured, and what the baselines may know; see 30_baselines.sql."""
 
 BASELINES = {
     "latest_same_hour": "Latest known same hour",
@@ -64,11 +72,10 @@ def build(connection: duckdb.DuckDBPyConnection) -> int:
     with transaction(connection):
         _load_reference(connection)
         run_sql(connection, "10_hours.sql")
-        run_sql(connection, "15_series_break.sql", limit_mw=BREAK_LIMIT_MW)
+        run_sql(connection, "15_series_break.sql", limit_mw=BREAK_LIMIT_MW, close_match=CLOSE_MATCH)
         run_sql(connection, "20_days.sql", weight_year=WEIGHT_YEAR)
         run_sql(connection, "29_evaluation_table.sql")
-        for basis in BASES:
-            for cutoff_hour in CUTOFF_HOURS:
-                run_sql(connection, "30_baselines.sql", basis=basis, cutoff_hour=cutoff_hour)
+        for basis, cutoff_hour in EVALUATED:
+            run_sql(connection, "30_baselines.sql", basis=basis, cutoff_hour=cutoff_hour)
         run_sql(connection, "31_conditions.sql")
     return single_row(connection, "SELECT count(*) FROM hour_fact")[0]

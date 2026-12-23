@@ -68,7 +68,7 @@ issue AS (
     WHERE abs(demand_zones - demand_total) > $tolerance_mw
     UNION ALL
     SELECT 'series_break', 'demand', utc_end, 'warn',
-           'Reported total leaves out load that the zones include', demand_zones - demand_total
+           'Zones and reported total do not count the same load', demand_zones - demand_total
     FROM hour_fact JOIN series_break_day USING (operating_day)
     UNION ALL
     SELECT 'spike', series, utc_end, 'warn', 'Single hour out of line with both neighbours',
