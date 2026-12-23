@@ -124,7 +124,6 @@ Over the part of the year that every year has. Not adjusted for weather.
 | 2022-02-23 to 2022-02-26 | +1,215 GWh | +34% | 84% | temperature |
 | 2017-01-05 to 2017-01-08 | +1,121 GWh | +44% | 85% | temperature |
 
-
 | Days | Energy | Against usual | In the forecast | Candidate causes |
 | --- | ---: | ---: | ---: | ---: |
 | 2017-08-26 to 2017-08-29 | -841 GWh | -21% | 76% | storm outages, temperature |

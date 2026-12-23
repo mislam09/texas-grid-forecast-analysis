@@ -184,8 +184,8 @@ def peak_accuracy(connection: duckdb.DuckDBPyConnection, scope: Scope) -> list[P
         """
         WITH daily AS (
             SELECT operating_day, max(actual) AS actual, max(forecast) AS forecast,
-                   arg_max(clock_hour, actual) AS actual_hour,
-                   arg_max(clock_hour, forecast) AS forecast_hour
+                   arg_max(clock_hour, actual ORDER BY utc_end) AS actual_hour,
+                   arg_max(clock_hour, forecast ORDER BY utc_end) AS forecast_hour
             FROM evaluation_hour JOIN (SELECT utc_end, clock_hour FROM hour_fact) USING (utc_end)
             WHERE basis = $basis AND cutoff_hour = $cutoff_hour
               AND operating_day BETWEEN $first_day AND $last_day

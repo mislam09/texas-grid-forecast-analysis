@@ -61,7 +61,8 @@ GROUP BY year, clock_hour
 HAVING count(*) >= 110
 ORDER BY year, clock_hour;
 
--- Mean demand by weather zone over the part of the year that every year has.
+-- Mean demand by weather zone over the part of the year that every year has. A year that has only
+-- begun does not count; otherwise every January would shorten the comparison to a few days.
 CREATE OR REPLACE TABLE zone_year AS
 WITH daily AS (
     SELECT (ts - INTERVAL 1 HOUR) AT TIME ZONE 'UTC' AT TIME ZONE 'America/Chicago' AS local_start,
@@ -69,8 +70,10 @@ WITH daily AS (
     FROM observation WHERE starts_with(series, 'zone_') AND value IS NOT NULL
 ),
 shared AS (
-    SELECT max(dayofyear(local_start)) AS last_day FROM daily
-    WHERE year(local_start) = (SELECT max(year(local_start)) FROM daily)
+    SELECT min(last_day) AS last_day FROM (
+        SELECT max(dayofyear(local_start)) AS last_day FROM daily
+        GROUP BY year(local_start) HAVING count(DISTINCT local_start::DATE) >= 330
+    )
 )
 SELECT year(local_start)::INTEGER AS year, zone, avg(value) AS mean_mw, count(*)::INTEGER AS hours
 FROM daily WHERE dayofyear(local_start) <= (SELECT last_day FROM shared)
