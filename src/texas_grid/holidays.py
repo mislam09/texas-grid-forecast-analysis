@@ -17,8 +17,7 @@ def _last_monday_of_may(year: int) -> date:
 
 
 def holidays(year: int) -> dict[date, str]:
-    """Actual dates, not observed ones: load follows the day people stop working at home and at
-    work, and a holiday that falls on a weekend already looks like one."""
+    """Actual dates, not observed ones. A holiday on a weekend already has weekend demand."""
     thanksgiving = _nth_weekday(year, 11, _THURSDAY, 4)
     days = {
         date(year, 1, 1): "New Year's Day",
