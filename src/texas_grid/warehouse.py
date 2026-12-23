@@ -244,6 +244,10 @@ def _apply(
             [partition.key, snapshot.sequence],
         )
         connection.unregister("rejected")
+    # This version may have been refused by an earlier run and accepted since.
+    connection.execute(
+        "DELETE FROM drift WHERE partition = ? AND sequence = ?", [partition.key, snapshot.sequence]
+    )
     if parsed.unknown_columns:
         detail = f"new columns, not used: {', '.join(parsed.unknown_columns)}"
         _record_drift(connection, partition, snapshot, "loaded", detail)

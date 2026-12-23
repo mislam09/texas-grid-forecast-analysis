@@ -127,8 +127,12 @@ def test_a_version_that_lacks_many_hours_is_refused_until_accepted(paths, source
     assert contents(paths, ("drift", "quality_check")) == before
 
     assert run(paths, source, accept=["balance/2024H2"]).status == "succeeded"
+    # The file is loaded, so nothing may say any longer that it was refused.
+    assert query(paths, SCHEMA_CHECK) == [("pass",)]
+    accepted = contents(paths)
     # The decision is stored with the file, so that a rebuild makes it too.
     assert run(paths, source, offline=True, rebuild=True).status == "succeeded"
+    assert contents(paths) == accepted
     last_day = "SELECT max(operating_day) FROM hour_fact WHERE demand_total IS NOT NULL"
     assert query(paths, last_day) == [(date(2024, 10, 22),)]
     assert query(paths, "SELECT DISTINCT kind FROM revision") == [("withdrawn",)]
