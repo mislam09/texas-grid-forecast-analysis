@@ -24,7 +24,7 @@ You need [uv](https://docs.astral.sh/uv/) and macOS or Linux. No API key is need
 ```sh
 git clone https://github.com/mislam09/texas-grid-forecast-analysis
 cd texas-grid-forecast-analysis
-uv run texas-grid run        # 45 files, one to three minutes
+uv run texas-grid run        # 45 files, half a minute to three minutes
 uv run texas-grid serve      # http://127.0.0.1:8000
 ```
 
@@ -107,25 +107,25 @@ The tests run without network access. They use a small sample cut from the real 
 
 ## Benchmarks
 
-`uv run python benchmarks/run.py --download`, on 23 December 2026. Apple M6 with 12 cores and 32 GB, macOS 27.2.1, Python 3.13.18, DuckDB 2.0.1. Other work was running at the time (load average 9 to 12), so single results vary; the download depends on the network.
+`uv run python benchmarks/run.py --download`, on 23 December 2026. Apple M6 with 12 cores and 32 GB, macOS 27.2.1, Python 3.13.18, DuckDB 2.0.1. Other work was running at the time (load average 7 to 10), so single results vary. The download depends on the network and the source: earlier the same day it took 84.6 s.
 
 | Ingestion | Time |
 | --- | --- |
-| Download 45 files, 4 at a time | 84.6 s |
-| Parse, check and load 1,960,383 observations | 10.5 s (187,068 per second) |
-| Whole pipeline from stored files | 12.0 s |
-| Whole pipeline after one file changed | 1.4 s |
-| Run with nothing new, without network | 0.05 s |
+| Download 45 files, 4 at a time | 8.6 s |
+| Parse, check and load 1,960,383 observations | 9.6 s (205,260 per second) |
+| Whole pipeline from stored files | 10.7 s |
+| Whole pipeline after one file changed | 1.2 s |
+| Run with nothing new, without network | 0.02 s |
 
 | Query, 40 times over HTTP | Median | 95th percentile |
 | --- | --- | --- |
-| Accuracy, all years, with intervals | 57 ms | 89 ms |
-| Accuracy by hour of day | 203 ms | 291 ms |
-| Accuracy by temperature band | 50 ms | 89 ms |
-| Worst days with what coincided | 22 ms | 30 ms |
-| Hourly detail, two months | 5 ms | 7 ms |
-| Unusual events | 4 ms | 4 ms |
-| Data quality, all years | 15 ms | 17 ms |
+| Accuracy, all years, with intervals | 43 ms | 47 ms |
+| Accuracy by hour of day | 103 ms | 132 ms |
+| Accuracy by temperature band | 36 ms | 37 ms |
+| Worst days with what coincided | 17 ms | 20 ms |
+| Hourly detail, two months | 6 ms | 8 ms |
+| Unusual events | 3 ms | 4 ms |
+| Data quality, all years | 16 ms | 21 ms |
 
 ## Data and licence
 
