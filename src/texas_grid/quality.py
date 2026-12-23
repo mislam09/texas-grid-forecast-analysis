@@ -12,11 +12,21 @@ SPIKE_MW = 2_500
 """The sharpest real peaks, on winter mornings, stand up to 1,950 MW above both neighbours in demand
 and generation alike (2015-2026)."""
 
+DELAY_HOURS = 96
+"""How late measured values may be. On 23 December 2026 demand ended 24 hours and the zones 48 hours
+before the forecast."""
+
 
 def build(connection: duckdb.DuckDBPyConnection) -> tuple[int, int]:
     """Returns the number of findings and of failed checks."""
     with transaction(connection):
-        run_sql(connection, "50_quality.sql", tolerance_mw=TOLERANCE_MW, spike_mw=SPIKE_MW)
+        run_sql(
+            connection,
+            "50_quality.sql",
+            tolerance_mw=TOLERANCE_MW,
+            spike_mw=SPIKE_MW,
+            delay_hours=DELAY_HOURS,
+        )
     (findings,) = single_row(connection, "SELECT count(*) FROM quality_finding")
     (failed,) = single_row(connection, "SELECT count(*) FROM quality_check WHERE result = 'fail'")
     return findings, failed

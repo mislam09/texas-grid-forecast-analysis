@@ -8,14 +8,26 @@ WITH core AS (
              FROM hour_fact)
     ON demand, forecast, net_generation, zones INTO NAME series VALUE value
 ),
+extent AS (
+    SELECT series, min(utc_end) AS first_hour, max(utc_end) AS last_hour,
+           max(max(utc_end)) OVER () AS latest
+    FROM core GROUP BY series
+),
+expected AS (
+    -- A series that ends before the others has stopped, unless its values are only late. A day-ahead
+    -- forecast is made before anything can be measured, so for the forecast there is no such delay.
+    SELECT series, first_hour,
+           CASE WHEN latest - last_hour > to_hours(CASE series WHEN 'forecast' THEN 0
+                                                   ELSE $delay_hours::INTEGER END)
+                THEN latest ELSE last_hour END AS last_hour
+    FROM extent
+),
 coverage AS (
     -- UNPIVOT leaves out NULLs, so gaps are what the full grid has and `core` does not.
-    SELECT h.utc_end, s.series, h.demand_status, h.demand_imputed
-    FROM hour_fact AS h
-    CROSS JOIN (SELECT series, min(utc_end) AS first_hour, max(utc_end) AS last_hour
-                FROM core GROUP BY series) AS s
+    SELECT h.utc_end, e.series
+    FROM hour_fact AS h CROSS JOIN expected AS e
     ANTI JOIN core USING (utc_end, series)
-    WHERE h.utc_end BETWEEN s.first_hour AND s.last_hour
+    WHERE h.utc_end BETWEEN e.first_hour AND e.last_hour
 ),
 repeated AS (
     SELECT series, utc_end, value,
@@ -46,7 +58,8 @@ issue AS (
     FROM coverage
     UNION ALL
     SELECT 'pending', 'demand', utc_end, 'info', 'Forecast published, demand not yet', NULL
-    FROM hour_fact WHERE demand_status = 'pending'
+    FROM hour_fact ANTI JOIN (FROM coverage WHERE series = 'demand') USING (utc_end)
+    WHERE demand_status = 'pending'
     UNION ALL
     SELECT 'imputed', 'demand', utc_end, 'warn',
            'Demand filled in by EIA with the forecast itself', demand_imputed
@@ -109,8 +122,8 @@ ORDER BY first_hour, check_id, series;
 CREATE OR REPLACE TABLE quality_check AS
 WITH checks(check_id, name, method) AS (
     VALUES
-    ('gap', 'Missing hours', 'Every hour between the first and last value of a series must have one'),
-    ('pending', 'Not yet published', 'Hours after the latest demand value'),
+    ('gap', 'Missing hours', 'Every hour from the first value of a series must have one, up to the latest hour of any series. Measured values may be ' || $delay_hours || ' hours late'),
+    ('pending', 'Not yet published', 'Hours after the latest demand value, while that is within the normal delay'),
     ('imputed', 'Values filled in by EIA', 'Never used to score the forecast'),
     ('balance', 'Energy balance', 'Demand equals net generation minus interchange, within ' || $tolerance_mw || ' MW'),
     ('fuel_sum', 'Fuel totals', 'Fuels add up to net generation, within ' || $tolerance_mw || ' MW'),
@@ -142,7 +155,7 @@ SELECT 'leakage', 'Baseline cut-off', 'No baseline uses a value from after its c
        CASE WHEN count(*) FILTER (latest_input > cutoff_utc) = 0 THEN 'pass' ELSE 'fail' END
 FROM evaluation_hour
 UNION ALL
-SELECT 'schema', 'File layout', 'Header matches a known layout; new columns are reported',
+SELECT 'schema', 'Files taken over', 'Every version has a known layout and is not short; new columns are reported',
        count(*)::INTEGER, 0,
        CASE WHEN bool_or(effect = 'blocked') THEN 'fail' WHEN count(*) > 0 THEN 'warn' ELSE 'pass' END
 FROM drift AS d

@@ -1,4 +1,4 @@
-from datetime import date, datetime
+from datetime import date, datetime, timedelta
 
 import duckdb
 import numpy as np
@@ -84,6 +84,43 @@ def test_a_gap_between_two_loaded_periods_is_reported(published):
         WHERE check_id = 'gap' AND series = 'demand' AND first_hour = '2021-02-23 07:00'"""
     ).fetchall()
     assert (status, hours) == ("fail", 144)
+
+
+LAST_HOUR = datetime(2024, 11, 11, 6)
+"""The sample ends with 10 November 2024 in every series."""
+
+
+@pytest.mark.parametrize(
+    ("series", "hours", "expected"),
+    [
+        # The forecast for a day is made before the day, so it is never the last to arrive.
+        ("forecast", 24, [("gap", "fail", 24)]),
+        ("forecast", 20 * 24, [("gap", "fail", 20 * 24)]),
+        # Measured values arrive a day or two late.
+        ("demand", 48, [("pending", "info", 48)]),
+        ("demand", 20 * 24, [("gap", "fail", 20 * 24)]),
+        ("zone_COAS", 48, []),
+        ("zone_COAS", 20 * 24, [("gap", "warn", 20 * 24)]),
+        ("net_generation", 20 * 24, [("gap", "warn", 20 * 24)]),
+    ],
+)
+def test_a_series_that_stops_is_reported(warehouse, series, hours, expected):
+    warehouse.execute(
+        "UPDATE observation SET value = NULL WHERE series = ? AND ts > ?",
+        [series, LAST_HOUR - timedelta(hours=hours)],
+    )
+    model.build(warehouse)
+    quality.build(warehouse)
+    found = warehouse.execute(
+        """SELECT check_id, severity, hours FROM quality_finding
+        WHERE check_id IN ('gap', 'pending') AND last_hour = ?""",
+        [LAST_HOUR],
+    ).fetchall()
+    assert found == expected
+    ((state,),) = warehouse.execute(
+        "SELECT result FROM quality_day WHERE operating_day = '2024-11-10'"
+    ).fetchall()
+    assert (state == "fail") == (("gap", "fail", hours) in expected)
 
 
 def test_accuracy_matches_a_plain_calculation(published):

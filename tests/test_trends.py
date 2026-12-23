@@ -81,7 +81,7 @@ def test_a_hotter_year_is_not_counted_as_growth(invented):
 def test_level_of_a_year_does_not_depend_on_other_years_of_demand(invented, tmp_path):
     """`--since` loads fewer years. The weather files always cover all of them."""
     level = "SELECT normal_mw FROM trend_year WHERE year = 2022 AND charging_counted ORDER BY ALL"
-    observations = invented.execute("FROM observation").to_arrow_table()
+    observations = invented.sql("FROM observation").to_arrow_table()
     with warehouse.connect(tmp_path / "warehouse.duckdb") as connection:
         connection.register("everything", observations)
         connection.execute(
