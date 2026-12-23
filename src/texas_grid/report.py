@@ -48,7 +48,8 @@ def report(connection: duckdb.DuckDBPyConnection) -> str:
         "# Findings",
         "",
         f"ERCOT, operating days {first:%-d %B %Y} to {last:%-d %B %Y}. Ranges in brackets are 95%"
-        " intervals from a block bootstrap over days.",
+        " intervals from a block bootstrap over days. They are somewhat too narrow, most of all for"
+        " single years; the README says by how much.",
         "",
     ]
     return "\n".join(line for section in (title, *sections) for line in section).rstrip() + "\n"

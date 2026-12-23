@@ -19,8 +19,9 @@ one day, 0.13 after seven and 0.04 after fourteen (2015-2026)."""
 
 MINIMUM_BLOCKS = 6
 """Fewest blocks that must hold data for an interval. With one block every replicate is the same
-days in another order, so the interval has no width. With two it covers the truth 68% of the time
-and not 95%. Six blocks give 85% and a year 92%, simulated with the forecast's autocorrelation."""
+days in another order, so the interval has no width. With two it contains the true value 55% to 61%
+of the time and not 95%. Six blocks give 74% to 79% and a year 84% to 87%. This comes from
+benchmarks/coverage.py, which simulates errors as related as the real ones."""
 
 REPLICATES = 1_000
 SEED = 930
