@@ -97,10 +97,11 @@ def code_fingerprint() -> str:
 
 
 def _data_fingerprint(context: Context) -> str:
-    """What has been loaded, and what was refused, because the quality step reports that too."""
+    """What has been loaded and by which version of the program, and what was refused, because the
+    quality step reports that too."""
     digest = hashlib.sha256(code_fingerprint().encode())
     for query in (
-        "SELECT partition, sequence, sha256 FROM loaded_snapshot ORDER BY ALL",
+        "SELECT partition, sequence, sha256, code FROM loaded_snapshot ORDER BY ALL",
         "SELECT partition, sequence, effect FROM drift ORDER BY ALL",
     ):
         for row in context.connection.execute(query).fetchall():

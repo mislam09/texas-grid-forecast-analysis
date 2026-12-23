@@ -277,6 +277,22 @@ def test_an_upgrade_keeps_the_values_of_a_file_it_cannot_read_again(paths, sourc
     ]
 
 
+def test_a_file_repaired_after_an_upgrade_reaches_the_results(paths, source, stricter_parser):
+    """The version of the file is the same as before. Only the rules that parsed it differ."""
+    run(paths, source)
+    (slice_,) = (paths.snapshots / "balance" / "2024H2").iterdir()
+    good = slice_.read_bytes()
+    slice_.write_bytes(good[:100])
+    stricter_parser()
+    assert run(paths, source, offline=True).status == "partial"
+
+    slice_.write_bytes(good)
+    assert run(paths, source, offline=True).status == "succeeded"
+    ordinary = contents(paths)
+    run(paths, source, offline=True, rebuild=True)
+    assert contents(paths) == ordinary
+
+
 def test_every_source_file_of_the_package_counts_as_code(tmp_path, monkeypatch):
     """Including the parser, the layouts and the SQL that applies a file to the tables."""
     root = shutil.copytree(Path(pipeline.__file__).parent, tmp_path / "texas_grid")
