@@ -50,7 +50,7 @@ export async function render({ get, scope, meta, parameters, navigate }) {
     headline(summary, meta),
     await conditions({ get, scope, segments, segment, navigate }),
     byHour(profile),
-    await dayByDay({ get, worst, day, navigate }),
+    await dayByDay({ get, worst, day, basis: scope.basis, navigate }),
   ];
 }
 
@@ -61,6 +61,7 @@ function headline({ overall, peaks, tests }, meta) {
   const figure = (label, value, detail, lead) =>
     h("div", { class: lead ? "lead" : null }, h("dt", {}, label), h("dd", { class: "value" }, value), h("dd", { class: "detail" }, detail));
   const test = tests[best];
+  const height = mean("bias");
   const error = between(overall.wape, (value) => percent(value, 2));
   const bias = between(overall.bias, signedMw);
   const removed = between(overall.skill[best], (value) => percent(value, 0));
@@ -72,7 +73,7 @@ function headline({ overall, peaks, tests }, meta) {
       figure("Better than the best baseline by", percent(overall.skill[best].value, 0),
         `${removed ? `${removed} of its error removed.` : "Share of its error removed."}${test ? ` Diebold-Mariano ${test.statistic.toFixed(1)}.` : ""}`),
       peaks.length ? figure("Hour of the daily peak", `${percent(mean("within_one_hour"), 0)}`,
-        `of days within one hour. Height too high by ${mw(mean("bias"))} on average.`) : null),
+        `of days within one hour. Height too ${height < 0 ? "low" : "high"} by ${mw(Math.abs(height))} on average.`) : null),
     h("h3", {}, "Compared with simple baselines"),
     h("p", { class: "note" }, "Each baseline uses only demand known by 10:00 on the day before. The forecast is made some time that day; EIA does not record the hour."),
     baselines(overall, meta.baselines));
@@ -164,7 +165,7 @@ function byHour(profile) {
       [clock(hour), (year) => { const row = cells.get(`${year}/${hour}`); return row ? whole.format(row.bias_mw) : ""; }, true])], years));
 }
 
-async function dayByDay({ get, worst, day, navigate }) {
+async function dayByDay({ get, worst, day, basis, navigate }) {
   const panel = h("div", {});
   const list = h("div", {});
   const show = async (chosen) => {
@@ -174,7 +175,7 @@ async function dayByDay({ get, worst, day, navigate }) {
       ["Bias", (row) => signedMw(row.bias), true],
       ["Coincided with", (row) => row.explanations.join("; ") || "nothing on record"],
     ], worst, (row) => ({ "data-active": row.operating_day === chosen })));
-    const hours = await get("hours", { from: shiftDay(chosen, -1), to: shiftDay(chosen, 1) });
+    const hours = await get("hours", { from: shiftDay(chosen, -1), to: shiftDay(chosen, 1), basis });
     panel.replaceChildren(
       h("div", { class: "row-end" },
         h("h3", {}, formatWeekday(chosen)),

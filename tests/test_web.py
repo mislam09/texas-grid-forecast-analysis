@@ -55,6 +55,42 @@ def test_reported_total_makes_the_forecast_look_biased_after_the_break(client):
     assert reported["bias"]["value"] - comparable["bias"]["value"] > 300
 
 
+@pytest.mark.parametrize("basis", ["comparable", "reported", "with_charging"])
+def test_hours_show_the_demand_that_the_score_of_the_day_used(client, basis):
+    """During the break the three definitions differ by hundreds of megawatts."""
+    period = {"from": "2024-10-20", "to": "2024-11-07", "basis": basis}
+    worst = client.get("/api/worst-days", params={**period, "limit": 100}).json()
+    assert len(worst) == 19
+    hours = client.get("/api/hours", params=period).json()
+    for day in worst:
+        errors = [
+            hour["forecast"] - hour["demand"]
+            for hour in hours
+            if hour["operating_day"] == day["operating_day"] and hour["demand"] is not None
+        ]
+        assert sum(errors) / len(errors) == pytest.approx(day["bias"])
+        assert sum(map(abs, errors)) / len(errors) == pytest.approx(day["mae"])
+
+
+def test_an_hour_without_zone_data_in_the_break_says_so(client):
+    """The total is known for this hour. It is not shown, because it would look like a miss."""
+    period = {"from": "2024-11-06", "to": "2024-11-06"}
+    hours = client.get("/api/hours", params=period).json()
+    assert [hour["demand_status"] for hour in hours if hour["demand"] is None] == ["no zone data"]
+
+
+def test_hours_say_where_demand_is_the_sum_of_zones(client):
+    period = {"from": "2024-10-21", "to": "2024-10-25"}
+    hours = client.get("/api/hours", params=period).json()
+    assert {hour["operating_day"] for hour in hours if hour["from_zones"]} == {
+        "2024-10-23", "2024-10-24", "2024-10-25",
+    }  # fmt: skip
+    assert all(hour["expected"] for hour in hours)
+    reported = client.get("/api/hours", params={**period, "basis": "reported"}).json()
+    # The usual level is that of the comparable series. Beside another one it would mislead.
+    assert not any(hour["from_zones"] or hour["expected"] for hour in reported)
+
+
 @pytest.mark.parametrize(
     ("path", "parameters", "message"),
     [

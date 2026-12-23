@@ -20,12 +20,13 @@ from texas_grid.accuracy import (
     worst_days,
 )
 from texas_grid.config import FIRST_OPERATING_DAY, Paths
-from texas_grid.model import BASELINES
+from texas_grid.model import BASELINES, CUTOFF_HOUR
 from texas_grid.web.database import NotPublished, PublishedDatabase
 
 LONGEST_HOURLY_PERIOD = timedelta(days=62)
 
 Row = dict[str, Any]
+Basis = Literal["comparable", "reported", "with_charging"]
 
 
 def rows(connection: duckdb.DuckDBPyConnection, query: str, parameters: object = None) -> list[Row]:
@@ -67,7 +68,7 @@ class Period:
 
 def _scope(
     period: Annotated[Period, Depends()],
-    basis: Literal["comparable", "reported", "with_charging"] = "comparable",
+    basis: Basis = "comparable",
     curtailed: bool = False,
 ) -> Scope:
     return Scope(period.first, period.last, basis, curtailed)
@@ -150,7 +151,10 @@ def _add_accuracy_routes(app: FastAPI) -> None:
             return rows(connection, "SELECT * FROM bias_profile ORDER BY year, clock_hour")
 
     @app.get("/api/hours")
-    def hours(database: Database, period: Annotated[Period, Depends()]) -> list[Row]:
+    def hours(
+        database: Database, period: Annotated[Period, Depends()], basis: Basis = "comparable"
+    ) -> list[Row]:
+        """Demand as the scores with this basis use it. The usual level exists for one basis."""
         if period.last - period.first > LONGEST_HOURLY_PERIOD:
             raise HTTPException(
                 422, f"Hourly data is limited to {LONGEST_HOURLY_PERIOD.days} days."
@@ -160,12 +164,20 @@ def _add_accuracy_routes(app: FastAPI) -> None:
                 connection,
                 """
                 SELECT h.utc_end, h.local_end, h.operating_day, h.hour_ending,
-                       h.demand_total AS demand, h.demand_zones, h.forecast, x.expected,
-                       h.demand_status, h.curtailed
-                FROM hour_fact AS h LEFT JOIN hour_expectation AS x USING (utc_end)
-                WHERE h.operating_day BETWEEN $first AND $last ORDER BY h.utc_end
+                       e.actual AS demand, h.forecast,
+                       CASE WHEN $basis = 'comparable' THEN x.expected END AS expected,
+                       $basis = 'comparable' AND b.operating_day IS NOT NULL AS from_zones,
+                       CASE WHEN e.actual IS NOT NULL OR h.demand_total IS NULL THEN h.demand_status
+                            WHEN from_zones THEN 'no zone data'
+                            ELSE 'no charging data' END AS demand_status,
+                       h.curtailed
+                FROM hour_fact AS h JOIN evaluation_hour AS e USING (utc_end)
+                LEFT JOIN hour_expectation AS x USING (utc_end)
+                LEFT JOIN series_break_day AS b ON b.operating_day = h.operating_day
+                WHERE e.basis = $basis AND e.cutoff_hour = $cutoff_hour
+                  AND h.operating_day BETWEEN $first AND $last ORDER BY h.utc_end
                 """,
-                period.parameters,
+                {**period.parameters, "basis": basis, "cutoff_hour": CUTOFF_HOUR},
             )
 
 

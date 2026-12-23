@@ -2,7 +2,7 @@
 
 import duckdb
 
-from texas_grid.model import run_sql
+from texas_grid.model import CUTOFF_HOUR, run_sql
 from texas_grid.warehouse import single_row, transaction
 
 THRESHOLD = 3.0
@@ -19,7 +19,12 @@ NOTABLE_DEPARTURE_C = 4.0
 def build(connection: duckdb.DuckDBPyConnection) -> int:
     """Returns the number of events found."""
     with transaction(connection):
-        run_sql(connection, "40_expectation.sql", minimum_spread=MINIMUM_SPREAD)
+        run_sql(
+            connection,
+            "40_expectation.sql",
+            cutoff_hour=CUTOFF_HOUR,
+            minimum_spread=MINIMUM_SPREAD,
+        )
         run_sql(
             connection,
             "41_events.sql",

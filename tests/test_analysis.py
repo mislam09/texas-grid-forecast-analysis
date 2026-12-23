@@ -214,6 +214,43 @@ def test_order_to_cut_demand_can_explain_only_low_demand(warehouse):
     assert all(not shed for direction, _, shed in events if direction == "high")
 
 
+def test_an_event_in_the_break_is_measured_as_the_forecast_is_scored(warehouse):
+    """Zones, total and forecast all rise by 40%. Against the total the forecast looks too high."""
+    warehouse.execute(
+        """UPDATE observation SET value = value * 1.4
+        WHERE (series IN ('demand', 'forecast') OR starts_with(series, 'zone_'))
+          AND ts BETWEEN '2024-10-30 17:00' AND '2024-10-31 04:00'"""
+    )
+    model.build(warehouse)
+    quality.build(warehouse)
+    anomalies.build(warehouse)
+    ((error, anticipated, scored, against_total, forecast, zones),) = warehouse.execute(
+        """SELECT forecast_error_mw, anticipated_percent, avg(forecast - demand_zones),
+                  avg(forecast - demand_total), sum(forecast), sum(demand_zones)
+        FROM anomaly_event JOIN hour_fact ON utc_end BETWEEN first_hour AND last_hour
+        WHERE direction = 'high' AND first_hour > '2024-10-23' GROUP BY ALL"""
+    ).fetchall()
+    assert abs(scored - against_total) > 500
+    assert error == pytest.approx(scored)
+    assert (anticipated > 100) == (forecast > zones)
+
+
+def test_a_day_is_compared_only_with_days_that_count_the_same_load(warehouse):
+    """As in December 2025: the zones stop counting battery charging and the break ends."""
+    warehouse.execute(
+        """UPDATE observation SET value = total.value / 8
+        FROM (SELECT ts, value FROM observation WHERE series = 'demand') AS total
+        WHERE total.ts = observation.ts AND starts_with(series, 'zone_')
+          AND observation.ts > '2024-11-04 06:00'"""
+    )
+    after = "SELECT count(*) FROM hour_expectation WHERE operating_day >= '2024-11-04'"
+    assert warehouse.execute(after).fetchone()[0] >= 5 * 23
+    model.build(warehouse)
+    anomalies.build(warehouse)
+    # The five working days after the change are too few to say what is usual.
+    assert warehouse.execute(after).fetchone()[0] == 0
+
+
 def test_an_event_keeps_its_name_when_an_earlier_one_appears(warehouse):
     names = "SELECT event_id FROM anomaly_event ORDER BY first_hour"
     before = [name for (name,) in warehouse.execute(names).fetchall()]
