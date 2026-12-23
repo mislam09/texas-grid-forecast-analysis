@@ -133,12 +133,9 @@ def test_event_facts_and_possible_causes_are_separate_fields(client):
     events = client.get("/api/events", params=FEBRUARY).json()
     assert [event["first_day"] for event in events] == ["2021-02-11", "2021-02-18"]
     storm = events[1]
-    assert {candidate["kind"] for candidate in storm["candidates"]} == {
-        "storm outages",
-        "temperature",
-    }
-    sourced = [candidate for candidate in storm["candidates"] if candidate["source_url"]]
-    assert sourced
+    (candidate,) = storm["candidates"]
+    assert candidate["kind"] == "temperature"
+    assert "colder than usual" in candidate["evidence"]
     assert "cause" not in storm
 
 

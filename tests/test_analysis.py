@@ -170,7 +170,8 @@ def test_order_to_cut_demand_can_explain_only_low_demand(warehouse):
     anomalies.build(warehouse)
     events = warehouse.execute(
         """SELECT direction, curtailed_hours, EXISTS (
-            FROM event_candidate AS c WHERE c.event_id = e.event_id AND kind = 'load shed')
+            FROM event_candidate AS c WHERE c.event_id = e.event_id
+                AND kind = 'load shed' AND source_url IS NOT NULL)
         FROM anomaly_event AS e WHERE first_hour BETWEEN '2021-02-10' AND '2021-02-17'"""
     ).fetchall()
     assert ("low", 25, True) in events
