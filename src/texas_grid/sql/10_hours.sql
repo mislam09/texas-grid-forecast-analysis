@@ -1,0 +1,83 @@
+-- The hourly fact table: one row for every hour between the first and last hour the source lists,
+-- whether or not it has data. A gap is a row with NULLs, never a missing row.
+
+CREATE OR REPLACE TABLE hour_fact AS
+WITH wide AS (
+    SELECT ts,
+           max(value) FILTER (series = 'demand')         AS demand_total,
+           max(value) FILTER (series = 'forecast')       AS forecast,
+           max(value) FILTER (series = 'net_generation') AS net_generation,
+           max(value) FILTER (series = 'interchange')    AS interchange,
+           max(value) FILTER (series = 'demand_imputed') AS demand_imputed,
+           -- All eight weather zones or nothing: a partial sum is not a demand figure.
+           CASE WHEN count(value) FILTER (starts_with(series, 'zone_')) = 8
+                THEN sum(value) FILTER (starts_with(series, 'zone_')) END AS demand_zones,
+           sum(value) FILTER (starts_with(series, 'gen_')) AS generation_by_fuel,
+           sum(value) FILTER (series IN ('gen_solar', 'gen_solar_with_battery')) AS solar,
+           sum(value) FILTER (series IN ('gen_wind', 'gen_wind_with_battery'))   AS wind,
+           max(value) FILTER (series = 'gen_battery')    AS battery,
+           bool_or(series = 'demand')                    AS listed
+    FROM observation
+    WHERE NOT starts_with(series, 'tm')
+    GROUP BY ts
+),
+spine AS (
+    SELECT unnest(generate_series(min(ts), max(ts), INTERVAL 1 HOUR)) AS utc_end FROM wide
+),
+local AS (
+    SELECT utc_end,
+           utc_end AT TIME ZONE 'UTC' AT TIME ZONE 'America/Chicago' AS local_end,
+           (utc_end - INTERVAL 1 HOUR) AT TIME ZONE 'UTC' AT TIME ZONE 'America/Chicago' AS local_start
+    FROM spine
+),
+calendar AS (
+    SELECT utc_end, local_end,
+           local_start::DATE AS operating_day,
+           hour(local_start)::INTEGER AS clock_hour,
+           -- 1 for the second pass through the repeated hour in November.
+           (row_number() OVER (PARTITION BY local_start ORDER BY utc_end) - 1)::INTEGER AS fold
+    FROM local
+),
+last_actual AS (
+    SELECT max(ts) AS ts FROM wide WHERE demand_total IS NOT NULL
+)
+SELECT c.utc_end, c.local_end, c.operating_day, c.clock_hour, c.fold,
+       row_number() OVER day_hours::INTEGER AS hour_ending,
+       year(c.operating_day)::INTEGER AS year,
+       month(c.operating_day)::INTEGER AS month,
+       CASE WHEN month(c.operating_day) IN (12, 1, 2) THEN 'winter'
+            WHEN month(c.operating_day) IN (3, 4, 5) THEN 'spring'
+            WHEN month(c.operating_day) IN (6, 7, 8, 9) THEN 'summer'
+            ELSE 'autumn' END AS season,
+       CASE WHEN h.name IS NOT NULL THEN 'holiday'
+            WHEN isodow(c.operating_day) = 6 THEN 'saturday'
+            WHEN isodow(c.operating_day) = 7 THEN 'sunday'
+            ELSE 'weekday' END AS day_type,
+       h.name AS holiday,
+       w.demand_total, w.demand_zones, w.forecast, w.net_generation, w.interchange,
+       w.demand_imputed, w.generation_by_fuel, w.solar, w.wind, w.battery,
+       CASE WHEN w.demand_total IS NOT NULL THEN 'reported'
+            WHEN q.ts IS NOT NULL THEN 'quarantined'
+            WHEN c.utc_end > a.ts THEN 'pending'
+            WHEN w.listed THEN 'blank'
+            ELSE 'absent' END AS demand_status,
+       coalesce(e.curtailed, false) AS curtailed
+FROM calendar AS c
+CROSS JOIN last_actual AS a
+LEFT JOIN wide AS w ON w.ts = c.utc_end
+LEFT JOIN holiday AS h ON h.day = c.operating_day
+LEFT JOIN (
+    SELECT DISTINCT q.ts FROM quarantine AS q
+    JOIN (SELECT partition, max(sequence) AS sequence FROM loaded_snapshot GROUP BY ALL) AS newest
+        USING (partition, sequence)
+    WHERE starts_with(q.partition, 'balance/') AND q.ts IS NOT NULL
+      AND (q.series IS NULL OR q.series = 'demand')
+) AS q ON q.ts = c.utc_end
+LEFT JOIN (
+    SELECT DISTINCT unnest(generate_series(utc_start + INTERVAL 1 HOUR, utc_end, INTERVAL 1 HOUR))
+               AS utc_end,
+           true AS curtailed
+    FROM known_event WHERE demand_curtailed
+) AS e ON e.utc_end = c.utc_end
+WINDOW day_hours AS (PARTITION BY c.operating_day ORDER BY c.utc_end)
+ORDER BY c.utc_end;

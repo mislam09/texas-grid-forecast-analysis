@@ -5,6 +5,7 @@ from contextlib import contextmanager
 from datetime import datetime
 from importlib import resources
 from pathlib import Path
+from typing import Any
 
 import duckdb
 import pyarrow as pa
@@ -41,6 +42,17 @@ def connect(path: Path) -> duckdb.DuckDBPyConnection:
     return connection
 
 
+def single_row(
+    connection: duckdb.DuckDBPyConnection, query: str, parameters: object = None
+) -> tuple[Any, ...]:
+    """The only row of a query that always returns one, such as an aggregate.
+
+    Reads the result to the end: DuckDB refuses further work while a result is half read.
+    """
+    (row,) = connection.execute(query, parameters).fetchall()
+    return row
+
+
 def clear_observations(connection: duckdb.DuckDBPyConnection) -> None:
     """Forget everything derived from the slices. Run records stay."""
     with transaction(connection):
@@ -72,10 +84,11 @@ def load_pending(
     state = store.state(partition.key)
     if state is None:
         return 0
-    row = connection.execute(
-        "SELECT max(sequence) FROM loaded_snapshot WHERE partition = ?", [partition.key]
-    ).fetchone()
-    done = row[0] if row and row[0] is not None else 0
+    (done,) = single_row(
+        connection,
+        "SELECT coalesce(max(sequence), 0) FROM loaded_snapshot WHERE partition = ?",
+        [partition.key],
+    )
     applied = 0
     for snapshot in state.snapshots:
         if snapshot.sequence <= done:

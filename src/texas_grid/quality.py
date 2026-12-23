@@ -1,0 +1,20 @@
+"""Settings for the data quality checks; the checks are in 50_quality.sql."""
+
+import duckdb
+
+from texas_grid.model import run_sql
+from texas_grid.warehouse import single_row, transaction
+
+TOLERANCE_MW = 500
+"""Under 1% of average demand. Rounding and revisions stay far below it."""
+
+SPIKE_MW = 3_500
+
+
+def build(connection: duckdb.DuckDBPyConnection) -> tuple[int, int]:
+    """Returns the number of findings and of failed checks."""
+    with transaction(connection):
+        run_sql(connection, "50_quality.sql", tolerance_mw=TOLERANCE_MW, spike_mw=SPIKE_MW)
+    (findings,) = single_row(connection, "SELECT count(*) FROM quality_finding")
+    (failed,) = single_row(connection, "SELECT count(*) FROM quality_check WHERE result = 'fail'")
+    return findings, failed
