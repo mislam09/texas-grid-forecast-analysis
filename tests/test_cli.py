@@ -6,8 +6,8 @@ from texas_grid import cli, pipeline
 from texas_grid.sources import catalogue
 
 
-def call(paths, *arguments: str) -> int:
-    return cli.main(["--data", str(paths.root), *arguments])
+def call(paths, command: str, *arguments: str) -> int:
+    return cli.main([command, "--data", str(paths.root), *arguments])
 
 
 @pytest.fixture
@@ -41,10 +41,10 @@ def test_exit_codes_tell_a_scheduler_what_happened(tmp_path, local_source, monke
     assert target.read_text().startswith("# Findings")
 
 
-@pytest.mark.parametrize("since", ["20244", "yesterday", "2024-13-01"])
+@pytest.mark.parametrize("since", ["20244", "yesterday", "2024-13-01", "2999"])
 def test_bad_start_is_refused_before_anything_is_fetched(tmp_path, since):
     with pytest.raises(SystemExit):
-        cli.main(["--data", str(tmp_path / "data"), "run", "--since", since])
+        cli.main(["run", "--data", str(tmp_path / "data"), "--since", since])
     assert not (tmp_path / "data").exists()
 
 

@@ -20,24 +20,30 @@ EXIT_PARTIAL = 3
 def _start_day(text: str) -> date:
     """Accept a year or a full date."""
     try:
-        return date(int(text), 1, 1) if text.isdigit() else date.fromisoformat(text)
+        start = date(int(text), 1, 1) if text.isdigit() else date.fromisoformat(text)
     except ValueError as error:
         raise argparse.ArgumentTypeError(f"{text!r} is not a year or a date") from error
+    if start > pipeline.today():
+        raise argparse.ArgumentTypeError(f"{text} is in the future")
+    return start
 
 
 def _parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
         prog="texas-grid", description="ERCOT demand, generation and forecast accuracy."
     )
-    parser.add_argument(
+    commands = parser.add_subparsers(dest="command", required=True)
+    common = argparse.ArgumentParser(add_help=False)
+    common.add_argument(
         "--data",
         type=Path,
         default=default_data_dir(),
         help="data directory (default: TEXAS_GRID_DATA or ./data)",
     )
-    commands = parser.add_subparsers(dest="command", required=True)
 
-    run = commands.add_parser("run", help="fetch new data and update the analysis")
+    run = commands.add_parser(
+        "run", parents=[common], help="fetch new data and update the analysis"
+    )
     run.add_argument(
         "--since",
         type=_start_day,
@@ -53,11 +59,13 @@ def _parser() -> argparse.ArgumentParser:
         "--rebuild", action="store_true", help="derive every table again from the stored files"
     )
 
-    serve = commands.add_parser("serve", help="start the web application")
+    serve = commands.add_parser("serve", parents=[common], help="start the web application")
     serve.add_argument("--host", default="127.0.0.1")
     serve.add_argument("--port", type=int, default=8000)
 
-    findings = commands.add_parser("report", help="print the main findings as Markdown")
+    findings = commands.add_parser(
+        "report", parents=[common], help="print the main findings as Markdown"
+    )
     findings.add_argument("--output", type=Path, help="write to a file instead")
     return parser
 

@@ -164,7 +164,7 @@ async function dayByDay({ get, worst, day, navigate }) {
       ["Day", (row) => h("button", { type: "button", class: "nowrap", onclick: () => open(row.operating_day) }, formatDay(row.operating_day))],
       ["Mean error", (row) => mw(row.mae), true],
       ["Bias", (row) => signedMw(row.bias), true],
-      ["Coincided with", (row) => row.explanations.join(", ") || "nothing on record"],
+      ["Coincided with", (row) => row.explanations.join("; ") || "nothing on record"],
     ], worst, (row) => ({ "data-active": row.operating_day === chosen })));
     const hours = await get("hours", { from: shiftDay(chosen, -1), to: shiftDay(chosen, 1) });
     panel.replaceChildren(
