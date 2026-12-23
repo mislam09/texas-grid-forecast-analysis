@@ -1,5 +1,6 @@
 """The pipeline's working database: observations, revisions, quarantine and run records."""
 
+import logging
 from collections.abc import Iterator
 from contextlib import contextmanager
 from datetime import datetime
@@ -12,8 +13,10 @@ import pyarrow as pa
 
 from texas_grid.parse import Parsed, parse
 from texas_grid.schemas import SchemaDrift
-from texas_grid.snapshots import Snapshot, SnapshotStore
+from texas_grid.snapshots import CorruptSnapshot, Snapshot, SnapshotStore
 from texas_grid.sources import Partition
+
+log = logging.getLogger("texas_grid")
 
 _OBSERVATION_TYPES = pa.schema(
     [("series", pa.string()), ("ts", pa.timestamp("us")), ("value", pa.float64())]
@@ -78,8 +81,11 @@ def load_pending(
     """Apply slices not yet loaded, oldest first, each in its own transaction.
 
     Replaying the whole history gives the same revisions as having loaded each slice on the day
-    it arrived. Returns the number of slices applied. Raises SchemaDrift after recording it; the
-    partition then keeps the values of its last good slice.
+    it arrived. Returns the number of slices applied.
+
+    A slice that cannot be read or fits no layout is passed over. If it is the newest, its
+    SchemaDrift or CorruptSnapshot is raised at the end, and the partition keeps the values of its
+    last good slice.
     """
     state = store.state(partition.key)
     if state is None:
@@ -90,17 +96,24 @@ def load_pending(
         [partition.key],
     )
     applied = 0
+    obstacle: Exception | None = None
     for snapshot in state.snapshots:
         if snapshot.sequence <= done:
             continue
         try:
             parsed = parse(partition, store.read(snapshot))
-        except SchemaDrift as error:
-            _record_drift(connection, partition, snapshot, "blocked", str(error))
-            raise
+        except (SchemaDrift, CorruptSnapshot) as error:
+            log.warning("%s, version %d: %s", partition.key, snapshot.sequence, error)
+            if isinstance(error, SchemaDrift):
+                _record_drift(connection, partition, snapshot, "blocked", str(error))
+            obstacle = error
+            continue
         with transaction(connection):
             _apply(connection, partition, snapshot, parsed)
         applied += 1
+        obstacle = None
+    if obstacle is not None:
+        raise obstacle
     return applied
 
 

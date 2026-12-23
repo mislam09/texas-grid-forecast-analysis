@@ -145,7 +145,9 @@ UNION ALL
 SELECT 'schema', 'File layout', 'Header matches a known layout; new columns are reported',
        count(*)::INTEGER, 0,
        CASE WHEN bool_or(effect = 'blocked') THEN 'fail' WHEN count(*) > 0 THEN 'warn' ELSE 'pass' END
-FROM drift;
+FROM drift AS d
+-- A refused version no longer matters once a later one has been loaded.
+WHERE sequence >= (SELECT coalesce(max(sequence), 0) FROM loaded_snapshot AS l WHERE l.partition = d.partition);
 
 -- Daily state for the calendar view.
 CREATE OR REPLACE TABLE quality_day AS

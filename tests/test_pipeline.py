@@ -9,6 +9,8 @@ from texas_grid.config import Paths
 from texas_grid.publish import TABLES
 
 FILE = "EIA930_BALANCE_2024_Jul_Dec.csv"
+ZONES = "EIA930_SUBREGION_2024_Jul_Dec.csv"
+SCHEMA_CHECK = "SELECT result FROM quality_check WHERE check_id = 'schema'"
 LATER = "Wed, 01 Jan 2025 12:00:00 GMT"
 LATER_STILL = "Thu, 02 Jan 2025 12:00:00 GMT"
 
@@ -174,17 +176,49 @@ def test_drift_in_one_file_keeps_its_old_values_and_updates_the_rest(paths, sour
     run(paths, source)
     old, new = first_demand(source)
     source.edit(FILE, old, new, LATER)
-    zones = "EIA930_SUBREGION_2024_Jul_Dec.csv"
-    source.edit(zones, '"Sub-Region"', '"Zone"', LATER)
+    source.edit(ZONES, '"Sub-Region"', '"Zone"', LATER)
     record = run(paths, source, recheck=True)
     assert record.status == "partial"
     assert statuses(record)["load"] == "partial"
     assert "missing: Sub-Region" in record.problems[0]
     assert query(paths, "SELECT count(*) FROM revision") == [(1,)]
     assert query(paths, "SELECT count(demand_zones) > 900 FROM hour_fact") == [(True,)]
-    assert query(paths, "SELECT result FROM quality_check WHERE check_id = 'schema'") == [("fail",)]
+    assert query(paths, SCHEMA_CHECK) == [("fail",)]
     # Nothing new arrives, and the problem is still reported.
     assert run(paths, source).status == "partial"
+
+
+def test_drift_without_any_other_change_still_reaches_the_quality_page(paths, source):
+    run(paths, source)
+    source.edit(ZONES, '"Sub-Region"', '"Zone"', LATER)
+    assert run(paths, source, recheck=True).status == "partial"
+    assert query(paths, SCHEMA_CHECK) == [("fail",)]
+
+
+def test_a_broken_version_is_passed_over_once_the_source_has_repaired_it(paths, source):
+    run(paths, source)
+    source.edit(ZONES, '"Sub-Region"', '"Zone"', LATER)
+    run(paths, source, recheck=True)
+    repaired = source.files[ZONES].replace(b'"Zone"', b'"Sub-Region"')
+    line = next(line for line in repaired.splitlines() if line.startswith(b"ERCO,"))
+    source.put(ZONES, repaired.replace(line + b"\n", b"", 1), LATER_STILL)
+    assert run(paths, source, recheck=True).status == "succeeded"
+    assert query(paths, "SELECT kind, count(*) FROM revision GROUP BY kind") == [("withdrawn", 1)]
+    assert query(paths, SCHEMA_CHECK) == [("pass",)]
+
+
+def test_a_slice_lost_from_disk_is_fetched_again(paths, source):
+    run(paths, source)
+    before = contents(paths)
+    (slice_,) = (paths.snapshots / "balance" / "2024H2").iterdir()
+    slice_.unlink()
+    # Offline there is nothing to rebuild from, and the reader is told which file is missing.
+    record = run(paths, source, offline=True, rebuild=True)
+    assert record.status == "partial"
+    assert "balance/2024H2" in record.problems[0]
+    run(paths, source)
+    assert run(paths, source, offline=True, rebuild=True).status == "succeeded"
+    assert contents(paths) == before
 
 
 def test_unreachable_source_still_reports_and_keeps_results(paths, source):

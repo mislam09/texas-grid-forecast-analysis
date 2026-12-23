@@ -11,6 +11,7 @@ import json
 import os
 import tempfile
 import threading
+import zlib
 from dataclasses import asdict, dataclass, field
 from datetime import datetime
 from pathlib import Path
@@ -35,16 +36,11 @@ class Snapshot:
 
 @dataclass
 class PartitionState:
-    """What is known about one remote file.
-
-    `checked_at` is the last time the server was asked, `verified_at` the last time the content
-    was known to be current.
-    """
+    """What is known about one remote file, last known to be current at `verified_at`."""
 
     url: str
     etag: str | None = None
     last_modified: str | None = None
-    checked_at: str | None = None
     verified_at: str | None = None
     snapshots: list[Snapshot] = field(default_factory=list)
 
@@ -103,13 +99,10 @@ class SnapshotStore:
     def state(self, key: str) -> PartitionState | None:
         return self._partitions.get(key)
 
-    def record_check(self, key: str, checked_at: datetime, *, verified: bool) -> None:
-        """Note that the server was asked and there is nothing new to store."""
+    def record_check(self, key: str, checked_at: datetime) -> None:
+        """Note that the server has nothing newer than the latest slice."""
         with self._lock:
-            state = self._partitions[key]
-            state.checked_at = checked_at.isoformat()
-            if verified:
-                state.verified_at = checked_at.isoformat()
+            self._partitions[key].verified_at = checked_at.isoformat()
             self._save()
 
     def record_content(
@@ -124,15 +117,21 @@ class SnapshotStore:
         last_modified: str | None,
         fetched_at: datetime,
     ) -> bool:
-        """Store `content` if it differs from the latest slice. Return whether it did."""
+        """Store `content` if it differs from the latest slice. Return whether it did.
+
+        A latest slice that was lost or damaged on disk is written again.
+        """
         digest = hashlib.sha256(content).hexdigest()
+        packed = gzip.compress(content, mtime=0)
         with self._lock:
             state = self._partitions.setdefault(key, PartitionState(url))
             changed = state.latest is None or state.latest.sha256 != digest
+            if not changed and not self.is_intact(state.latest):
+                write_atomically(self._root / state.latest.path, packed)
             if changed:
                 sequence = len(state.snapshots) + 1
                 relative = f"{key}/{sequence:04d}-{digest[:12]}.csv.gz"
-                write_atomically(self._root / relative, gzip.compress(content, mtime=0))
+                write_atomically(self._root / relative, packed)
                 state.snapshots.append(
                     Snapshot(
                         sequence=sequence,
@@ -147,18 +146,25 @@ class SnapshotStore:
             state.url = url
             state.etag = etag
             state.last_modified = last_modified
-            state.checked_at = state.verified_at = fetched_at.isoformat()
+            state.verified_at = fetched_at.isoformat()
             self._save()
         return changed
 
     def read(self, snapshot: Snapshot) -> bytes:
         try:
             content = gzip.decompress((self._root / snapshot.path).read_bytes())
-        except (OSError, EOFError) as error:
+        except (OSError, EOFError, zlib.error) as error:
             raise CorruptSnapshot(f"{snapshot.path}: {error}") from error
         if hashlib.sha256(content).hexdigest() != snapshot.sha256:
             raise CorruptSnapshot(f"{snapshot.path}: checksum does not match the manifest")
         return content
+
+    def is_intact(self, snapshot: Snapshot) -> bool:
+        try:
+            self.read(snapshot)
+        except CorruptSnapshot:
+            return False
+        return True
 
     def fingerprint(self) -> str:
         """Identifies the exact set of slices held, in order."""

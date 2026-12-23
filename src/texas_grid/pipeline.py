@@ -23,7 +23,7 @@ from texas_grid import anomalies, model, publish, quality, trends, warehouse
 from texas_grid.config import Paths
 from texas_grid.download import FetchResult, Outcome, fetch_all
 from texas_grid.schemas import SchemaDrift
-from texas_grid.snapshots import SnapshotStore
+from texas_grid.snapshots import CorruptSnapshot, SnapshotStore
 from texas_grid.sources import Partition
 
 log = logging.getLogger("texas_grid")
@@ -93,12 +93,14 @@ def code_fingerprint() -> str:
 
 
 def _data_fingerprint(context: Context) -> str:
-    """Slices loaded so far. Slices that arrived but could not be loaded do not count."""
+    """What has been loaded, and what was refused, because the quality step reports that too."""
     digest = hashlib.sha256(code_fingerprint().encode())
-    for row in context.connection.execute(
-        "SELECT partition, sequence, sha256 FROM loaded_snapshot ORDER BY ALL"
-    ).fetchall():
-        digest.update(repr(row).encode())
+    for query in (
+        "SELECT partition, sequence, sha256 FROM loaded_snapshot ORDER BY ALL",
+        "SELECT partition, sequence, effect FROM drift ORDER BY ALL",
+    ):
+        for row in context.connection.execute(query).fetchall():
+            digest.update(repr(row).encode())
     return digest.hexdigest()
 
 
@@ -134,9 +136,8 @@ def _load(context: Context) -> str:
     for partition in context.partitions:
         try:
             applied += warehouse.load_pending(context.connection, context.store, partition)
-        except SchemaDrift as drift:
-            log.warning("%s: %s", partition.key, drift)
-            context.problems.append(f"{partition.key}: {drift}")
+        except (SchemaDrift, CorruptSnapshot) as obstacle:
+            context.problems.append(f"{partition.key}: {obstacle}")
     (revised,) = warehouse.single_row(context.connection, "SELECT count(*) FROM revision")
     return f"{applied} files loaded, {revised} revised values on record"
 

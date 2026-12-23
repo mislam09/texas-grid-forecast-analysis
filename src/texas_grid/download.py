@@ -132,7 +132,7 @@ def fetch_once(
 ) -> tuple[Outcome, int]:
     state = store.state(partition.key)
     headers = {}
-    if state and state.latest:
+    if state and state.latest and store.is_intact(state.latest):
         if not recheck and not _is_due(partition, state.verified_at, now, now.date()):
             return Outcome.DEFERRED, 0
         if state.etag:
@@ -152,7 +152,7 @@ def fetch_once(
 
     with client.stream("GET", partition.url, headers=headers) as response:
         if response.status_code == httpx.codes.NOT_MODIFIED:
-            store.record_check(partition.key, now, verified=True)
+            store.record_check(partition.key, now)
             return Outcome.NOT_MODIFIED, 0
         is_new = state is None and now.date() - partition.first_day <= FIRST_PUBLICATION
         if response.status_code == httpx.codes.NOT_FOUND and is_new:
