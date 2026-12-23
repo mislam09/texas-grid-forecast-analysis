@@ -1,0 +1,156 @@
+"""The pipeline's working database: observations, revisions, quarantine and run records."""
+
+from collections.abc import Iterator
+from contextlib import contextmanager
+from datetime import datetime
+from importlib import resources
+from pathlib import Path
+
+import duckdb
+import pyarrow as pa
+
+from texas_grid.parse import Parsed, parse
+from texas_grid.schemas import SchemaDrift
+from texas_grid.snapshots import Snapshot, SnapshotStore
+from texas_grid.sources import Partition
+
+_OBSERVATION_TYPES = pa.schema(
+    [("series", pa.string()), ("ts", pa.timestamp("us")), ("value", pa.float64())]
+)
+_QUARANTINE_TYPES = pa.schema(
+    [
+        ("line", pa.int32()),
+        ("reason", pa.string()),
+        ("series", pa.string()),
+        ("ts", pa.timestamp("us")),
+        ("raw", pa.string()),
+    ]
+)
+
+
+def read_sql(name: str) -> str:
+    return (resources.files("texas_grid") / "sql" / name).read_text()
+
+
+def connect(path: Path) -> duckdb.DuckDBPyConnection:
+    """Session time zone is UTC so that no conversion depends on the machine."""
+    path.parent.mkdir(parents=True, exist_ok=True)
+    connection = duckdb.connect(str(path))
+    connection.execute("SET TimeZone = 'UTC'")
+    connection.execute(read_sql("00_warehouse.sql"))
+    return connection
+
+
+def clear_observations(connection: duckdb.DuckDBPyConnection) -> None:
+    """Forget everything derived from the slices. Run records stay."""
+    with transaction(connection):
+        for table in ("observation", "revision", "quarantine", "loaded_snapshot", "drift"):
+            connection.execute(f"DELETE FROM {table}")
+
+
+@contextmanager
+def transaction(connection: duckdb.DuckDBPyConnection) -> Iterator[None]:
+    """Commit on success, roll back on any exception."""
+    connection.execute("BEGIN")
+    try:
+        yield
+    except BaseException:
+        connection.execute("ROLLBACK")
+        raise
+    connection.execute("COMMIT")
+
+
+def load_pending(
+    connection: duckdb.DuckDBPyConnection, store: SnapshotStore, partition: Partition
+) -> int:
+    """Apply slices not yet loaded, oldest first, each in its own transaction.
+
+    Replaying the whole history gives the same revisions as having loaded each slice on the day
+    it arrived. Returns the number of slices applied. Raises SchemaDrift after recording it; the
+    partition then keeps the values of its last good slice.
+    """
+    state = store.state(partition.key)
+    if state is None:
+        return 0
+    row = connection.execute(
+        "SELECT max(sequence) FROM loaded_snapshot WHERE partition = ?", [partition.key]
+    ).fetchone()
+    done = row[0] if row and row[0] is not None else 0
+    applied = 0
+    for snapshot in state.snapshots:
+        if snapshot.sequence <= done:
+            continue
+        try:
+            parsed = parse(partition, store.read(snapshot))
+        except SchemaDrift as error:
+            _record_drift(connection, partition, snapshot, "blocked", str(error))
+            raise
+        with transaction(connection):
+            _apply(connection, partition, snapshot, parsed)
+        applied += 1
+    return applied
+
+
+def _record_drift(
+    connection: duckdb.DuckDBPyConnection,
+    partition: Partition,
+    snapshot: Snapshot,
+    effect: str,
+    detail: str,
+) -> None:
+    connection.execute(
+        "INSERT OR REPLACE INTO drift VALUES (?, ?, ?, ?)",
+        [partition.key, snapshot.sequence, effect, detail],
+    )
+
+
+def _apply(
+    connection: duckdb.DuckDBPyConnection,
+    partition: Partition,
+    snapshot: Snapshot,
+    parsed: Parsed,
+) -> None:
+    keys = list(parsed.values)
+    incoming = pa.table(
+        [
+            [series for series, _ in keys],
+            [ts for _, ts in keys],
+            list(parsed.values.values()),
+        ],
+        schema=_OBSERVATION_TYPES,
+    )
+    connection.register("incoming", incoming)
+    parameters = {
+        "partition": partition.key,
+        "sequence": snapshot.sequence,
+        "seen_at": datetime.fromisoformat(snapshot.fetched_at).replace(tzinfo=None),
+    }
+    for statement in connection.extract_statements(read_sql("01_apply_snapshot.sql")):
+        used = {name: parameters[name] for name in statement.named_parameters}
+        connection.execute(statement, used)
+    connection.unregister("incoming")
+
+    if parsed.quarantine:
+        rejected = pa.table(
+            [
+                [item.line for item in parsed.quarantine],
+                [str(item.reason) for item in parsed.quarantine],
+                [item.series for item in parsed.quarantine],
+                [item.ts for item in parsed.quarantine],
+                [item.raw for item in parsed.quarantine],
+            ],
+            schema=_QUARANTINE_TYPES,
+        )
+        connection.register("rejected", rejected)
+        connection.execute(
+            "INSERT INTO quarantine SELECT ?, ?, line, reason, series, ts, raw FROM rejected",
+            [partition.key, snapshot.sequence],
+        )
+        connection.unregister("rejected")
+    if parsed.unknown_columns:
+        detail = f"new columns, not used: {', '.join(parsed.unknown_columns)}"
+        _record_drift(connection, partition, snapshot, "loaded", detail)
+    connection.execute(
+        "INSERT INTO loaded_snapshot VALUES (?, ?, ?, ?, ?)",
+        [partition.key, snapshot.sequence, snapshot.sha256, parsed.layout, len(keys)],
+    )
