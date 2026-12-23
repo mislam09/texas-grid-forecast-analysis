@@ -11,18 +11,40 @@ const causes = ({ candidates }) => candidates.map(({ kind }) => kind).join(", ")
 export async function render({ get, period, meta, parameters, navigate }) {
   const [events, days] = await Promise.all([get("events", period), get("unexplained-days", period)]);
   const largest = events.toSorted((a, b) => Math.abs(b.deviation_gwh) - Math.abs(a.deviation_gwh));
-  const chosen = events.find(({ event_id }) => String(event_id) === parameters.get("event")) ?? largest[0];
+  const linked = parameters.get("event");
+  const found = linked && find(events, linked);
+  const chosen = found ?? largest[0];
   return [
     h("section", {},
       h("h2", {}, "Unusual demand"),
       h("p", { class: "lede" }, "Eight or more hours in which demand was at least three robust standard deviations from what the same hour normally shows within a few weeks. This looks back with full knowledge; it is not a forecast."),
       meta.first_day > meta.collection_start ? h("p", { class: "note" },
         `Only data from ${formatDay(meta.first_day)} is loaded. The normal spread of demand is judged by these years alone, so the events differ from those of a full run.`) : null,
-      events.length ? overview(events, chosen, navigate) : h("p", { class: "state" }, "No event in this period.")),
+      events.length ? overview(events, chosen, navigate) : h("p", { class: "state" }, "No event in this period."),
+      linked && !found ? h("p", { class: "note", role: "alert" }, missing(linked, events.length)) : null),
     events.length ? await detail(get, chosen) : null,
     events.length ? h("section", {}, h("h2", {}, "All events in the period"), listing(largest, chosen, navigate)) : null,
     unexplained(days),
   ].filter(Boolean);
+}
+
+const EVENT = /^(high|low)-(\d{4}-\d{2}-\d{2})T(\d{2})$/;
+
+/** A revision can move the first hour of an event, and with it the name. Unusual hours up to twelve
+ * hours apart belong together, so an event that close to the linked hour is the same one. */
+function find(events, linked) {
+  const [, direction, day, hour] = linked.match(EVENT) ?? [];
+  const time = instant(`${day}T${hour}:00:00`);
+  const reach = 12 * 3_600_000;
+  return events.find(({ event_id }) => event_id === linked) ?? events.find((event) => event.direction === direction
+    && time >= instant(event.first_hour) - reach && time <= instant(event.last_hour) + reach);
+}
+
+function missing(linked, others) {
+  const [, direction, day] = linked.match(EVENT) ?? [];
+  const event = day ? `The event in this link, ${direction} demand from ${formatDay(day)},` : "The event in this link";
+  return `${event} is not among the results for this period. Its hours may have been revised since.${
+    others ? " The largest event is shown instead." : ""}`;
 }
 
 const overview = (events, chosen, navigate) => stems("Events by date and size", {

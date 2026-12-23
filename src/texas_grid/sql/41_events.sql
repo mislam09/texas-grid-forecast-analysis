@@ -37,9 +37,11 @@ measured AS (
     JOIN hour_expectation AS x ON x.utc_end BETWEEN g.first_hour AND g.last_hour
     GROUP BY g.direction, g.first_hour, g.last_hour, g.unusual_hours
 )
-SELECT row_number() OVER (ORDER BY first_hour, direction)::INTEGER AS event_id, *
+-- Named by what it is and not by its position, so that a link still leads to the same event after
+-- others have come or gone.
+SELECT direction || '-' || strftime(first_hour, '%Y-%m-%dT%H') AS event_id, *
 FROM measured
-ORDER BY event_id;
+ORDER BY first_hour, direction;
 
 CREATE OR REPLACE TABLE event_candidate AS
 WITH temperature AS (

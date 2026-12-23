@@ -214,6 +214,24 @@ def test_order_to_cut_demand_can_explain_only_low_demand(warehouse):
     assert all(not shed for direction, _, shed in events if direction == "high")
 
 
+def test_an_event_keeps_its_name_when_an_earlier_one_appears(warehouse):
+    names = "SELECT event_id FROM anomaly_event ORDER BY first_hour"
+    before = [name for (name,) in warehouse.execute(names).fetchall()]
+    assert before[0].startswith("high-2021-02-1")
+    warehouse.execute(
+        """UPDATE observation SET value = value * 1.6 WHERE series = 'demand'
+        AND ts BETWEEN '2020-10-28 12:00' AND '2020-10-28 22:00'"""
+    )
+    model.build(warehouse)
+    quality.build(warehouse)
+    anomalies.build(warehouse)
+    after = [name for (name,) in warehouse.execute(names).fetchall()]
+    assert after == ["high-2020-10-28T12", *before]
+    # The causes hang on the same names.
+    causes = warehouse.execute("SELECT DISTINCT event_id FROM event_candidate").fetchall()
+    assert set(before) <= {name for (name,) in causes} <= set(after)
+
+
 def test_seven_unusual_hours_are_not_an_event(warehouse):
     """Eight hours are the minimum, and two short spells within twelve hours count together."""
 
