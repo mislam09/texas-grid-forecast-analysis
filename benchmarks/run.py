@@ -3,7 +3,7 @@
     uv run python benchmarks/run.py [--data DIR] [--download]
 
 Needs a data directory filled by `texas-grid run`. It works on a copy, so nothing there changes.
---download also times a complete fetch from EIA and NOAA, which transfers about 100 MB.
+--download also times a complete fetch from EIA and NOAA.
 """
 
 import argparse
