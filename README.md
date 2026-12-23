@@ -28,7 +28,7 @@ uv run texas-grid run        # 45 files, a minute or two
 uv run texas-grid serve      # http://127.0.0.1:8000
 ```
 
-Run the same command again at any time to update. If nothing changed at the source, it stops after asking. `uv run texas-grid run --since 2024` fetches only recent years. Errors and growth for those years stay the same. What counts as unusual demand and as a hot or cold day is then judged by the loaded years alone, so those results differ from a full run.
+Run the same command again at any time to update. If nothing changed at the source, it stops after asking. `uv run texas-grid run --since 2024` fetches only recent years. Errors stay the same and growth figures hardly change. What counts as unusual demand and as a hot or cold day is then judged by the loaded years alone, so those results differ from a full run.
 
 | Command | Purpose |
 | --- | --- |
@@ -104,25 +104,25 @@ The tests run without network access. They use a small sample cut from the real 
 
 ## Benchmarks
 
-`uv run python benchmarks/run.py --download`, on 23 December 2026. Apple M6 with 12 cores and 32 GB, macOS 27.2.1, Python 3.13.18, DuckDB 2.0.1. Other work was running at the time (load average 10 to 19), so single results vary; the download depends on the network.
+`uv run python benchmarks/run.py --download`, on 23 December 2026. Apple M6 with 12 cores and 32 GB, macOS 27.2.1, Python 3.13.18, DuckDB 2.0.1. Other work was running at the time (load average 9 to 12), so single results vary; the download depends on the network.
 
 | Ingestion | Time |
 | --- | --- |
-| Download 45 files, 4 at a time | 37.1 s |
-| Parse, check and load 1,960,383 observations | 9.9 s (198,651 per second) |
-| Whole pipeline from stored files | 11.1 s |
-| Whole pipeline after one file changed | 1.5 s |
-| Run with nothing new, without network | 0.02 s |
+| Download 45 files, 4 at a time | 84.6 s |
+| Parse, check and load 1,960,383 observations | 10.5 s (187,068 per second) |
+| Whole pipeline from stored files | 12.0 s |
+| Whole pipeline after one file changed | 1.4 s |
+| Run with nothing new, without network | 0.05 s |
 
 | Query, 40 times over HTTP | Median | 95th percentile |
 | --- | --- | --- |
-| Accuracy, all years, with intervals | 69 ms | 90 ms |
-| Accuracy by hour of day | 210 ms | 291 ms |
-| Accuracy by temperature band | 72 ms | 123 ms |
-| Worst days with what coincided | 27 ms | 40 ms |
-| Hourly detail, two months | 6 ms | 12 ms |
-| Unusual events | 4 ms | 6 ms |
-| Data quality, all years | 17 ms | 30 ms |
+| Accuracy, all years, with intervals | 57 ms | 89 ms |
+| Accuracy by hour of day | 203 ms | 291 ms |
+| Accuracy by temperature band | 50 ms | 89 ms |
+| Worst days with what coincided | 22 ms | 30 ms |
+| Hourly detail, two months | 5 ms | 7 ms |
+| Unusual events | 4 ms | 4 ms |
+| Data quality, all years | 15 ms | 17 ms |
 
 ## Data and licence
 
