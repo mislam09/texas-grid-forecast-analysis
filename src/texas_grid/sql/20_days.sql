@@ -1,20 +1,5 @@
--- Daily weather and demand. Station temperatures are weighted by the demand of the zones each
--- station stands for, using shares fixed at 2020 so that demand growth in one part of the state
--- does not show up as a change in the weather.
-
-CREATE OR REPLACE TABLE station_weight AS
-WITH energy AS (
-    SELECT replace(series, 'zone_', '') AS zone, sum(value) AS mwh
-    FROM observation
-    WHERE starts_with(series, 'zone_') AND year(ts) = $weight_year
-    GROUP BY zone
-)
-SELECT s.station, any_value(s.city) AS city,
-       coalesce(sum(e.mwh) / (SELECT sum(mwh) FROM energy), 1 / (SELECT count(DISTINCT station)
-                                                                FROM station_zone)) AS weight
-FROM station_zone AS s
-LEFT JOIN energy AS e USING (zone)
-GROUP BY s.station;
+-- Daily weather and demand. Each station's temperature counts by the demand of the zones it stands for
+-- (the weights are in sources.py).
 
 CREATE OR REPLACE TABLE weather_day AS
 WITH daily AS (

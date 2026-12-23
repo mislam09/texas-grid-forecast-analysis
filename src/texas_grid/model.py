@@ -15,9 +15,6 @@ BREAK_LIMIT_MW = 150
 CLOSE_MATCH = 0.95
 """Hourly correlation from which battery charging is taken to be what makes up such a gap."""
 
-WEIGHT_YEAR = 2020
-"""First full year of demand by zone."""
-
 CUTOFF_HOUR = 10
 CUTOFF_HOURS = (0, CUTOFF_HOUR, 24)
 EVALUATED = (
@@ -51,11 +48,11 @@ def _load_reference(connection: duckdb.DuckDBPyConnection) -> None:
         [item for year in range(first, last + 1) for item in holidays(year).items()],
     )
     connection.execute(
-        "CREATE OR REPLACE TABLE station_zone (station VARCHAR, city VARCHAR, zone VARCHAR)"
+        "CREATE OR REPLACE TABLE station_weight (station VARCHAR PRIMARY KEY, weight DOUBLE)"
     )
     connection.executemany(
-        "INSERT INTO station_zone VALUES (?, ?, ?)",
-        [(station.id, station.city, zone) for station in STATIONS for zone in station.zones],
+        "INSERT INTO station_weight VALUES (?, ?)",
+        [(station.id, station.weight) for station in STATIONS],
     )
     events = resources.files("texas_grid") / "reference" / "known_events.csv"
     with resources.as_file(events) as path:
@@ -73,7 +70,7 @@ def build(connection: duckdb.DuckDBPyConnection) -> int:
         _load_reference(connection)
         run_sql(connection, "10_hours.sql")
         run_sql(connection, "15_series_break.sql", limit_mw=BREAK_LIMIT_MW, close_match=CLOSE_MATCH)
-        run_sql(connection, "20_days.sql", weight_year=WEIGHT_YEAR)
+        run_sql(connection, "20_days.sql")
         run_sql(connection, "29_evaluation_table.sql")
         for basis, cutoff_hour in EVALUATED:
             run_sql(connection, "30_baselines.sql", basis=basis, cutoff_hour=cutoff_hour)

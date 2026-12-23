@@ -78,6 +78,22 @@ def test_a_hotter_year_is_not_counted_as_growth(invented):
     assert second[2] <= second[0] <= second[3]
 
 
+def test_level_of_a_year_does_not_depend_on_other_years_of_demand(invented, tmp_path):
+    """`--since` loads fewer years. The weather files always cover all of them."""
+    level = "SELECT normal_mw FROM trend_year WHERE year = 2022 AND charging_counted ORDER BY ALL"
+    observations = invented.execute("FROM observation").to_arrow_table()
+    with warehouse.connect(tmp_path / "warehouse.duckdb") as connection:
+        connection.register("everything", observations)
+        connection.execute(
+            """INSERT INTO observation FROM everything
+            WHERE partition = 'weather/x' OR ts > '2022-01-01 06:00'"""
+        )
+        model.build(connection)
+        trends.build(connection)
+        alone = connection.execute(level).fetchall()
+    assert np.array(alone) == pytest.approx(np.array(invented.execute(level).fetchall()), rel=1e-3)
+
+
 def test_a_year_that_has_only_begun_does_not_hide_the_others(invented):
     rows = invented.execute("SELECT year, zone, mean_mw FROM zone_year ORDER BY year, zone")
     years, zones, means = zip(*rows.fetchall(), strict=True)

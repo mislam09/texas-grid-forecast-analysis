@@ -19,6 +19,21 @@ class Dataset(StrEnum):
     WEATHER = "weather"
 
 
+ZONE_SHARE_2020 = {
+    "COAS": 0.2815,
+    "EAST": 0.0375,
+    "FWES": 0.0849,
+    "NCEN": 0.3033,
+    "NRTH": 0.0217,
+    "SCEN": 0.1592,
+    "SOUT": 0.0802,
+    "WEST": 0.0317,
+}
+"""Share of ERCOT's energy by weather zone in 2020, the first full year of demand by zone (EIA-930).
+One year for all, so that growth in one part of the state does not look like a change in the
+weather. Fixed here, so that the temperature does not depend on which files were downloaded."""
+
+
 @dataclass(frozen=True)
 class Station:
     """A NOAA station and the ERCOT weather zones whose demand it stands for."""
@@ -26,6 +41,10 @@ class Station:
     id: str
     city: str
     zones: tuple[str, ...]
+
+    @property
+    def weight(self) -> float:
+        return sum(ZONE_SHARE_2020[zone] for zone in self.zones)
 
 
 STATIONS = (

@@ -177,6 +177,22 @@ def test_charging_is_added_back_from_either_form_and_never_guessed(warehouse):
     ).fetchall() == [(0, True)]
 
 
+def test_temperature_is_weighted_by_the_demand_each_city_stands_for(warehouse):
+    """In 2020 the zones around Dallas used 36.25% of ERCOT's energy and those of Houston 28.15%."""
+    dallas, houston = "USW00003927", "USW00012960"
+    for day, station in (("2024-10-05", dallas), ("2024-10-06", houston)):
+        warehouse.execute(
+            """UPDATE observation SET value = CASE WHEN right(series, 11) = ? THEN 20 ELSE 0 END
+            WHERE starts_with(series, 'tm') AND ts = ?::DATE""",
+            [station, day],
+        )
+    model.build(warehouse)
+    rows = warehouse.execute(
+        "SELECT tmean FROM weather_day WHERE day BETWEEN '2024-10-05' AND '2024-10-06' ORDER BY day"
+    ).fetchall()
+    assert [tmean for (tmean,) in rows] == pytest.approx([20 * 0.3625, 20 * 0.2815])
+
+
 def test_single_bad_days_neither_start_a_break_nor_bring_it_forward(warehouse):
     """They are a week apart, close enough to be joined to each other and to the real break."""
     for day in ("2024-10-03", "2024-10-10", "2024-10-17"):

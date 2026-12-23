@@ -19,7 +19,7 @@ from texas_grid.accuracy import (
     peak_accuracy,
     worst_days,
 )
-from texas_grid.config import Paths
+from texas_grid.config import FIRST_OPERATING_DAY, Paths
 from texas_grid.model import BASELINES
 from texas_grid.web.database import NotPublished, PublishedDatabase
 
@@ -111,7 +111,12 @@ def _add_accuracy_routes(app: FastAPI) -> None:
     def meta(database: Database) -> Row:
         with database.connection() as connection:
             (publication,) = rows(connection, "SELECT * FROM publication")
-        return {**publication, "baselines": BASELINES, "segments": list(SEGMENTS)}
+        return {
+            **publication,
+            "collection_start": FIRST_OPERATING_DAY,
+            "baselines": BASELINES,
+            "segments": list(SEGMENTS),
+        }
 
     @app.get("/api/accuracy")
     def by_segment(

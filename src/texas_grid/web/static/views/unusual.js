@@ -8,7 +8,7 @@ const amount = (value) => `${value > 0 ? "+" : ""}${value.toFixed(0)}%`;
 const energy = (value) => `${value > 0 ? "+" : ""}${whole.format(value)} GWh`;
 const causes = ({ candidates }) => candidates.map(({ kind }) => kind).join(", ") || "none on record";
 
-export async function render({ get, period, parameters, navigate }) {
+export async function render({ get, period, meta, parameters, navigate }) {
   const [events, days] = await Promise.all([get("events", period), get("unexplained-days", period)]);
   const largest = events.toSorted((a, b) => Math.abs(b.deviation_gwh) - Math.abs(a.deviation_gwh));
   const chosen = events.find(({ event_id }) => String(event_id) === parameters.get("event")) ?? largest[0];
@@ -16,6 +16,8 @@ export async function render({ get, period, parameters, navigate }) {
     h("section", {},
       h("h2", {}, "Unusual demand"),
       h("p", { class: "lede" }, "Eight or more hours in which demand was at least three robust standard deviations from what the same hour normally shows within a few weeks. This looks back with full knowledge; it is not a forecast."),
+      meta.first_day > meta.collection_start ? h("p", { class: "note" },
+        `Only data from ${formatDay(meta.first_day)} is loaded. The normal spread of demand is judged by these years alone, so the events differ from those of a full run.`) : null,
       events.length ? overview(events, chosen, navigate) : h("p", { class: "state" }, "No event in this period.")),
     events.length ? await detail(get, chosen) : null,
     events.length ? h("section", {}, h("h2", {}, "All events in the period"), listing(largest, chosen, navigate)) : null,
