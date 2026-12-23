@@ -1,10 +1,13 @@
 import hashlib
+import shutil
+from datetime import date
+from pathlib import Path
 
 import duckdb
 import pytest
 from conftest import run
 
-from texas_grid import model, pipeline, warehouse
+from texas_grid import model, pipeline, schemas, warehouse
 from texas_grid.config import Paths
 from texas_grid.publish import TABLES
 
@@ -128,12 +131,88 @@ def test_rebuild_and_fresh_start_give_the_same_tables(paths, source, tmp_path):
     }
 
 
+@pytest.fixture
+def stricter_parser(monkeypatch):
+    """What an upgrade does: a parsing rule changes, and with it the fingerprint of the code."""
+
+    def upgrade():
+        monkeypatch.setitem(schemas.PLAUSIBLE_RANGE_MW, "interchange", (-500, 500))
+        monkeypatch.setattr(pipeline, "code_fingerprint", lambda: "after the upgrade")
+
+    return upgrade
+
+
+REJECTED = "SELECT count(*) FROM quarantine WHERE series = 'interchange'"
+
+
+def warehouse_query(paths: Paths, sql: str) -> list[tuple]:
+    with duckdb.connect(str(paths.warehouse), read_only=True) as connection:
+        return connection.execute(sql).fetchall()
+
+
+def test_a_changed_parsing_rule_reaches_files_already_loaded(paths, source, stricter_parser):
+    run(paths, source)
+    old, new = first_demand(source)
+    source.edit(FILE, old, new, LATER)
+    run(paths, source, recheck=True)
+    assert warehouse_query(paths, REJECTED) == [(0,)]
+
+    stricter_parser()
+    record = run(paths, source, offline=True)
+    assert "12 files loaded" in next(step.detail for step in record.steps if step.name == "load")
+    assert warehouse_query(paths, REJECTED)[0][0] > 0
+    ordinary = contents(paths)
+    run(paths, source, offline=True, rebuild=True)
+    assert contents(paths) == ordinary
+    assert not run(paths, source, offline=True).did_work
+
+
+def test_an_upgrade_also_reaches_files_outside_the_chosen_period(paths, source, stricter_parser):
+    run(paths, source)
+    stricter_parser()
+    recent = [item for item in source.partitions() if item.first_day.year == 2024]
+    pipeline.run(paths, recent, offline=True)
+    ordinary = contents(paths)
+    run(paths, source, offline=True, rebuild=True)
+    assert contents(paths) == ordinary
+
+
+def test_an_upgrade_keeps_the_values_of_a_file_it_cannot_read_again(paths, source, stricter_parser):
+    run(paths, source)
+    (slice_,) = (paths.snapshots / "balance" / "2024H2").iterdir()
+    slice_.unlink()
+    stricter_parser()
+    record = run(paths, source, offline=True)
+    assert record.status == "partial"
+    assert "balance/2024H2" in record.problems[0]
+    assert query(paths, "SELECT max(operating_day) FROM hour_fact WHERE demand_total > 0") == [
+        (date(2024, 11, 10),)
+    ]
+
+
+def test_every_source_file_of_the_package_counts_as_code(tmp_path, monkeypatch):
+    """Including the parser, the layouts and the SQL that applies a file to the tables."""
+    root = shutil.copytree(Path(pipeline.__file__).parent, tmp_path / "texas_grid")
+    monkeypatch.setattr(pipeline.resources, "files", lambda _: root)
+    seen = {pipeline.code_fingerprint.__wrapped__()}
+    for name in (
+        "schemas.py",
+        "parse.py",
+        "sql/01_apply_snapshot.sql",
+        "reference/known_events.csv",
+    ):
+        with (root / name).open("a") as file:
+            file.write("\n")
+        seen.add(pipeline.code_fingerprint.__wrapped__())
+    assert len(seen) == 5
+
+
 def test_interrupted_load_changes_nothing_visible_and_resumes(paths, source, monkeypatch):
     apply = warehouse._apply
     loaded = []
 
-    def fail_on_third(connection, partition, snapshot, parsed):
-        apply(connection, partition, snapshot, parsed)
+    def fail_on_third(connection, partition, *arguments):
+        apply(connection, partition, *arguments)
         loaded.append(partition.key)
         if len(loaded) == 3:
             raise KeyboardInterrupt

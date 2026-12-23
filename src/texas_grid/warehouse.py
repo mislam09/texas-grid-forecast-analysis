@@ -32,6 +32,9 @@ _QUARANTINE_TYPES = pa.schema(
 )
 
 
+_DERIVED = ("observation", "revision", "quarantine", "loaded_snapshot")
+
+
 def read_sql(name: str) -> str:
     return (resources.files("texas_grid") / "sql" / name).read_text()
 
@@ -59,8 +62,16 @@ def single_row(
 def clear_observations(connection: duckdb.DuckDBPyConnection) -> None:
     """Forget everything derived from the slices. Run records stay."""
     with transaction(connection):
-        for table in ("observation", "revision", "quarantine", "loaded_snapshot", "drift"):
+        for table in (*_DERIVED, "drift"):
             connection.execute(f"DELETE FROM {table}")
+
+
+def outdated_partitions(connection: duckdb.DuckDBPyConnection, code: str) -> set[str]:
+    """Partitions with values that another version of the program parsed."""
+    rows = connection.execute(
+        "SELECT DISTINCT partition FROM loaded_snapshot WHERE code IS DISTINCT FROM ?", [code]
+    ).fetchall()
+    return {partition for (partition,) in rows}
 
 
 @contextmanager
@@ -76,12 +87,14 @@ def transaction(connection: duckdb.DuckDBPyConnection) -> Iterator[None]:
 
 
 def load_pending(
-    connection: duckdb.DuckDBPyConnection, store: SnapshotStore, partition: Partition
+    connection: duckdb.DuckDBPyConnection, store: SnapshotStore, partition: Partition, code: str
 ) -> int:
     """Apply slices not yet loaded, oldest first, each in its own transaction.
 
-    Replaying the whole history gives the same revisions as having loaded each slice on the day
-    it arrived. Returns the number of slices applied.
+    `code` identifies the version of the program. If another version loaded the partition, all its
+    slices are applied again, because a parsing rule may have changed. Replaying the whole history
+    gives the same revisions as having loaded each slice on the day it arrived. Returns the number
+    of slices applied.
 
     A slice that cannot be read or fits no layout is passed over. If it is the newest, its
     SchemaDrift or CorruptSnapshot is raised at the end, and the partition keeps the values of its
@@ -95,6 +108,10 @@ def load_pending(
         "SELECT coalesce(max(sequence), 0) FROM loaded_snapshot WHERE partition = ?",
         [partition.key],
     )
+    outdated = partition.key in outdated_partitions(connection, code)
+    if outdated:
+        done = 0
+        connection.execute("DELETE FROM drift WHERE partition = ?", [partition.key])
     applied = 0
     obstacle: Exception | None = None
     for snapshot in state.snapshots:
@@ -109,7 +126,12 @@ def load_pending(
             obstacle = error
             continue
         with transaction(connection):
-            _apply(connection, partition, snapshot, parsed)
+            if outdated:
+                # Not before this point: if no slice can be read, the old values stay.
+                for table in _DERIVED:
+                    connection.execute(f"DELETE FROM {table} WHERE partition = ?", [partition.key])
+            _apply(connection, partition, snapshot, parsed, code)
+        outdated = False
         applied += 1
         obstacle = None
     if obstacle is not None:
@@ -135,6 +157,7 @@ def _apply(
     partition: Partition,
     snapshot: Snapshot,
     parsed: Parsed,
+    code: str,
 ) -> None:
     keys = list(parsed.values)
     incoming = pa.table(
@@ -177,6 +200,6 @@ def _apply(
         detail = f"new columns, not used: {', '.join(parsed.unknown_columns)}"
         _record_drift(connection, partition, snapshot, "loaded", detail)
     connection.execute(
-        "INSERT INTO loaded_snapshot VALUES (?, ?, ?, ?, ?)",
-        [partition.key, snapshot.sequence, snapshot.sha256, parsed.layout, len(keys)],
+        "INSERT INTO loaded_snapshot VALUES (?, ?, ?, ?, ?, ?)",
+        [partition.key, snapshot.sequence, snapshot.sha256, parsed.layout, len(keys), code],
     )

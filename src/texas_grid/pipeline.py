@@ -24,7 +24,7 @@ from texas_grid.config import Paths
 from texas_grid.download import FetchResult, Outcome, fetch_all
 from texas_grid.schemas import SchemaDrift
 from texas_grid.snapshots import CorruptSnapshot, SnapshotStore
-from texas_grid.sources import Partition
+from texas_grid.sources import Partition, catalogue
 
 log = logging.getLogger("texas_grid")
 
@@ -132,10 +132,16 @@ def _fetch(context: Context) -> str:
 
 
 def _load(context: Context) -> str:
+    """Files outside the chosen period are loaded again too if this program is newer than their
+    values. Otherwise the tables would mix two sets of parsing rules."""
+    code = code_fingerprint()
+    outdated = warehouse.outdated_partitions(context.connection, code)
+    chosen = {partition.key for partition in context.partitions}
+    others = [item for item in catalogue(today()) if item.key in outdated - chosen]
     applied = 0
-    for partition in context.partitions:
+    for partition in (*others, *context.partitions):
         try:
-            applied += warehouse.load_pending(context.connection, context.store, partition)
+            applied += warehouse.load_pending(context.connection, context.store, partition, code)
         except (SchemaDrift, CorruptSnapshot) as obstacle:
             context.problems.append(f"{partition.key}: {obstacle}")
     (revised,) = warehouse.single_row(context.connection, "SELECT count(*) FROM revision")

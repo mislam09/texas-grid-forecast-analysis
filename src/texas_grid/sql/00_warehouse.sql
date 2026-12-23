@@ -38,6 +38,9 @@ CREATE TABLE IF NOT EXISTS loaded_snapshot (
     PRIMARY KEY (partition, sequence)
 );
 
+-- The version of the program that parsed the slice. A slice parsed by another one is loaded again.
+ALTER TABLE loaded_snapshot ADD COLUMN IF NOT EXISTS code VARCHAR;
+
 CREATE TABLE IF NOT EXISTS drift (
     partition VARCHAR NOT NULL,
     sequence  INTEGER NOT NULL,
