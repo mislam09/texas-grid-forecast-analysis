@@ -101,25 +101,25 @@ The tests run without network access. They use a small sample cut from the real 
 
 ## Benchmarks
 
-`uv run python benchmarks/run.py --download`, on 23 December 2026. Apple M6 with 12 cores and 32 GB, macOS 27.2.1, Python 3.13.18, DuckDB 2.0.1. Other work was running at the time (load average 18 to 27).
+`uv run python benchmarks/run.py --download`, on 23 December 2026. Apple M6 with 12 cores and 32 GB, macOS 27.2.1, Python 3.13.18, DuckDB 2.0.1. Other work was running at the time (load average 10 to 19), so single results vary; the download depends on the network.
 
 | Ingestion | Time |
 | --- | --- |
-| Download 45 files, 4 at a time | 15.6 s |
-| Parse, check and load 1,960,383 observations | 12.8 s (152,743 per second) |
-| Whole pipeline from stored files | 14.6 s |
-| Whole pipeline after one file changed | 1.6 s |
+| Download 45 files, 4 at a time | 37.1 s |
+| Parse, check and load 1,960,383 observations | 9.9 s (198,651 per second) |
+| Whole pipeline from stored files | 11.1 s |
+| Whole pipeline after one file changed | 1.5 s |
 | Run with nothing new, without network | 0.02 s |
 
 | Query, 40 times over HTTP | Median | 95th percentile |
 | --- | --- | --- |
-| Accuracy, all years, with intervals | 50 ms | 92 ms |
-| Accuracy by hour of day | 140 ms | 174 ms |
-| Accuracy by temperature band | 45 ms | 67 ms |
-| Worst days with what coincided | 12 ms | 16 ms |
-| Hourly detail, two months | 4 ms | 5 ms |
-| Unusual events | 3 ms | 3 ms |
-| Data quality, all years | 13 ms | 25 ms |
+| Accuracy, all years, with intervals | 69 ms | 90 ms |
+| Accuracy by hour of day | 210 ms | 291 ms |
+| Accuracy by temperature band | 72 ms | 123 ms |
+| Worst days with what coincided | 27 ms | 40 ms |
+| Hourly detail, two months | 6 ms | 12 ms |
+| Unusual events | 4 ms | 6 ms |
+| Data quality, all years | 17 ms | 30 ms |
 
 ## Data and licence
 
