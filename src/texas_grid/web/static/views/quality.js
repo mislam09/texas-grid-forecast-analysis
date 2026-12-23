@@ -66,8 +66,8 @@ function definition(gap, breaks) {
     legend([["Zones minus reported total", "var(--demand)"], ["Battery charging", "var(--forecast)"]]),
     lines("Zones minus reported total, and battery charging", {
       series: [
-        { name: "zones minus total", color: "var(--demand)", points: gap.map((row) => [instant(row.operating_day), row.gap_mw]) },
         { name: "battery charging", color: "var(--forecast)", points: gap.map((row) => [instant(row.operating_day), row.charging_mw]) },
+        { name: "zones minus total", color: "var(--demand)", points: gap.map((row) => [instant(row.operating_day), row.gap_mw]) },
       ],
       format: mw, time: true, zero: true, height: 220, heading: (time) => formatDay(new Date(time).toISOString().slice(0, 10)),
     }));

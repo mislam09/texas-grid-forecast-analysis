@@ -101,7 +101,7 @@ function netLoad(rows, profile) {
       ["Net load without charging, median", (row) => without.has(row.year) ? mw(without.get(row.year).net_ramp_median) : "", true],
     ], ramps),
     h("p", { class: "note" }, `${CHARGING}${without.has(last.year)
-      ? ` Without it, the rise in ${last.year} is ${gw(without.get(last.year).net_ramp_median)} in net load and ${gw(without.get(last.year).demand_ramp_median)} in demand: batteries that stop charging in the late afternoon are part of the rise in demand, and what they took at midday made the low less deep.` : ""}`));
+      ? ` Without it, the rise in ${last.year} is ${gw(without.get(last.year).net_ramp_median)} in net load and ${gw(without.get(last.year).demand_ramp_median)} in demand. Batteries that begin to charge in the morning add to the rise in demand, and what they take at midday makes the low in net load less deep.` : ""}`));
 }
 
 function byZone(rows) {

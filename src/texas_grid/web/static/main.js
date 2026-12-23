@@ -15,6 +15,7 @@ const { preset, from, to, basis, curtailed } = form.elements;
 let meta;
 let current;
 let shownEvent;
+let shownView;
 
 async function get(path, parameters = {}) {
   const query = new URLSearchParams(Object.entries(parameters).filter(([, value]) => value !== undefined));
@@ -112,6 +113,8 @@ async function render() {
     });
     if (signal.aborted) return;
     main.replaceChildren(...content);
+    if (shownView !== undefined && shownView !== address.name) scrollTo(0, 0);
+    shownView = address.name;
     const title = document.querySelector("nav [aria-current]").textContent;
     status.textContent = form.hidden ? title : `${title}, ${formatDays(from.value, to.value)}`;
     // An event picked from the list or the timeline is shown further up or down the page.
