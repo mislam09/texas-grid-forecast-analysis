@@ -1,5 +1,5 @@
 import { hideTip } from "./charts.js";
-import { formatDay, h, shiftDay } from "./dom.js";
+import { formatDay, formatDays, h, shiftDay } from "./dom.js";
 import * as accuracy from "./views/accuracy.js";
 import * as quality from "./views/quality.js";
 import * as trends from "./views/trends.js";
@@ -9,6 +9,7 @@ const views = { accuracy, unusual, trends, quality };
 const main = document.getElementById("view");
 const form = document.getElementById("filters");
 const note = document.getElementById("filter-note");
+const status = document.getElementById("status");
 const { preset, from, to, basis, curtailed } = form.elements;
 
 let meta;
@@ -111,6 +112,8 @@ async function render() {
     });
     if (signal.aborted) return;
     main.replaceChildren(...content);
+    const title = document.querySelector("nav [aria-current]").textContent;
+    status.textContent = form.hidden ? title : `${title}, ${formatDays(from.value, to.value)}`;
     // An event picked from the list or the timeline is shown further up or down the page.
     const event = address.parameters.get("event");
     if (event && shownEvent !== undefined && event !== shownEvent) document.getElementById("event")?.focus();
@@ -144,6 +147,10 @@ form.addEventListener("change", (event) => {
     curtailed: curtailed.checked ? "true" : null,
     event: null,
   });
+});
+document.querySelector(".skip").addEventListener("click", (event) => {
+  event.preventDefault(); // The fragment holds the state of the application.
+  main.focus();
 });
 addEventListener("hashchange", render);
 render();

@@ -110,7 +110,7 @@ def _by_time_of_day(connection: duckdb.DuckDBPyConnection) -> list[str]:
         """
         SELECT year, avg(bias_mw) FILTER (clock_hour BETWEEN 2 AND 5),
                avg(bias_mw) FILTER (clock_hour BETWEEN 13 AND 16)
-        FROM bias_profile GROUP BY year ORDER BY year
+        FROM bias_profile GROUP BY year HAVING count(*) = 24 ORDER BY year
         """
     ).fetchall()
     return [
