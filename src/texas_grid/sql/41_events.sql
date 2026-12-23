@@ -27,8 +27,7 @@ measured AS (
            min(x.operating_day) AS first_day, max(x.operating_day) AS last_day,
            sum(x.demand - x.expected ORDER BY x.utc_end) / 1000 AS deviation_gwh,
            100 * (sum(x.demand) / sum(x.expected ORDER BY x.utc_end) - 1) AS deviation_percent,
-           arg_max(x.demand - x.expected, abs(x.demand - x.expected)) AS largest_mw,
-           max(abs(x.score)) AS peak_score,
+           arg_max(x.demand - x.expected, abs(x.demand - x.expected) ORDER BY x.utc_end) AS largest_mw,
            avg(x.forecast - x.demand) AS forecast_error_mw,
            -- 100% means the day-ahead forecast had the whole deviation, 0% none of it.
            100 * sum(x.forecast - x.expected ORDER BY x.utc_end)

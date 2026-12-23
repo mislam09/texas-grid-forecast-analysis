@@ -40,7 +40,7 @@ Exit codes of `run`: 0 for success, 3 if some files could not be brought up to d
 
 ## The application
 
-- **Accuracy**: error, bias and skill for any period, by year, month, hour, kind of day, temperature, load and ramp. The largest misses open hour by hour.
+- **Accuracy**: error, bias and skill for any period, by year, month, hour, kind of day, temperature, load and ramp. The largest misses list what coincided, problems in the data included, and open hour by hour.
 - **Unusual demand**: events on a time line. Measurements and possible causes are listed separately, because a coincidence is not a cause.
 - **Trends**: growth at constant weather, net-load ramps and growth by zone.
 - **Data quality**: the state of every day, the result of every check, and values that the source has revised.

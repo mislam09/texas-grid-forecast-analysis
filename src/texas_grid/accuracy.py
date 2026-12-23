@@ -208,10 +208,8 @@ class WorstDay:
     operating_day: date
     mae: float
     bias: float
-    share: float
-    """Part of all absolute error in the period that fell on this day."""
     explanations: Sequence[str]
-    """Recorded events and data problems on that day, as candidates."""
+    """Events, weather and data problems on that day, as candidates."""
 
 
 def worst_days(
@@ -221,7 +219,7 @@ def worst_days(
         f"""
         WITH daily AS (
             SELECT operating_day, avg(abs(forecast - actual)) AS mae,
-                   avg(forecast - actual) AS bias, sum(abs(forecast - actual)) AS total
+                   avg(forecast - actual) AS bias
             FROM ({_COMMON_HOURS}) GROUP BY operating_day
         ),
         reasons AS (
@@ -238,8 +236,15 @@ def worst_days(
             WHERE abs(departure) >= 5
             UNION
             SELECT operating_day, 'Clock change' FROM day_fact WHERE hours <> 24
+            UNION
+            -- The comparable series already corrects for the break in the reported total.
+            SELECT d.operating_day, 'Data: ' || lower(q.title[1]) || q.title[2:] FROM daily AS d
+            JOIN hour_fact AS h USING (operating_day)
+            JOIN quality_finding AS q ON h.utc_end BETWEEN q.first_hour AND q.last_hour
+            WHERE q.series IN ('demand', 'forecast') AND q.severity <> 'info'
+              AND (q.check_id <> 'series_break' OR $basis = 'reported')
         )
-        SELECT d.operating_day, d.mae, d.bias, d.total / (SELECT sum(total) FROM daily),
+        SELECT d.operating_day, d.mae, d.bias,
                coalesce(list_sort(list(r.reason) FILTER (r.reason IS NOT NULL)), [])
         FROM daily AS d LEFT JOIN reasons AS r USING (operating_day)
         GROUP BY ALL ORDER BY d.mae DESC LIMIT {int(limit)}

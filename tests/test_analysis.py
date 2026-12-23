@@ -136,6 +136,17 @@ def test_worst_day_names_what_coincided(published):
     assert any("load shed" in item for item in worst[0].explanations)
 
 
+def test_miss_in_the_reported_total_is_traced_to_the_data(published):
+    """After 23 October 2024 the reported total is too low. Scoring against the zones avoids that,
+    so there the data is no explanation."""
+    november = Scope(date(2024, 11, 1), date(2024, 11, 7), basis="reported")
+    problem = "Data: reported total leaves out load that the zones include"
+    assert all(problem in day.explanations for day in worst_days(published, november))
+    corrected = worst_days(published, Scope(november.first_day, november.last_day))
+    assert corrected
+    assert not any(problem in day.explanations for day in corrected)
+
+
 def test_unusual_hours_become_events_with_only_the_causes_that_coincide(published):
     events = published.execute(
         """SELECT direction, first_day, last_day, list_sort(list(DISTINCT kind)) AS kinds

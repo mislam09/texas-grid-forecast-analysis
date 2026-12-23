@@ -52,11 +52,9 @@ SELECT operating_day, any_value(year) AS year, any_value(month) AS month,
        any_value(season) AS season, any_value(day_type) AS day_type, any_value(holiday) AS holiday,
        count(*)::INTEGER AS hours, count(demand_total)::INTEGER AS demand_hours,
        avg(demand_total) AS demand_mean, max(demand_total) AS demand_peak, min(demand_total) AS demand_low,
-       arg_max(clock_hour, demand_total ORDER BY utc_end) AS peak_hour,
-       max(forecast) AS forecast_peak, arg_max(clock_hour, forecast ORDER BY utc_end) AS forecast_peak_hour,
        bool_or(curtailed) AS curtailed,
        any_value(w.tmean) AS tmean, any_value(w.tmax) AS tmax, any_value(w.tmin) AS tmin,
-       any_value(w.normal) AS tnormal, any_value(w.departure) AS departure
+       any_value(w.departure) AS departure
 FROM hour_fact LEFT JOIN weather_day AS w ON w.day = operating_day
 GROUP BY operating_day
 ORDER BY operating_day;
