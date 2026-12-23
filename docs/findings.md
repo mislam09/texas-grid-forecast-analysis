@@ -49,13 +49,23 @@ ERCOT, operating days 1 July 2015 to 21 December 2026. Ranges in brackets are 95
 
 ## A break in the demand series, not in the forecast
 
-From 23 October 2024 to 14 December 2025 the reported total is on average 725 MW below the sum of the eight zones. EIA's battery column has its first value on 23 October 2024. By hour of day, the gap and the battery charging reported afterwards have a correlation of 0.97. Charging is therefore the likely cause. This was not confirmed with EIA or ERCOT.
+From 23 October 2024 to 14 December 2025 the reported total is on average 725 MW below the sum of the eight zones.
 
-| Period | Error | Bias |
-| --- | ---: | ---: |
-| The year before | 2.32% (2.00% to 2.69%) | +122 MW (-86 to +331) |
-| During, against the reported total | 2.39% (2.21% to 2.62%) | +609 MW (+467 to +754) |
-| During, against the sum of zones | 2.23% (2.06% to 2.40%) | -109 MW (-243 to +29) |
+The difference is battery charging. In the same files EIA lists the energy used to charge batteries, 724 MW on average. Hour by hour it has a correlation of 0.997 with the difference over 9,934 hours, and the two are typically 35 MW apart. The zones count charging as demand. The reported total does not.
+
+The difference ended because the zones changed. After 14 December 2025 the reported total still leaves charging out, 1,124 MW on average, and the zones now agree with it to 2 MW.
+
+The error of the forecast shows which of the two it is meant to predict:
+
+| Period | Against | Error | Bias |
+| --- | ---: | ---: | ---: |
+| The year before | reported total | 2.32% (2.00% to 2.69%) | +122 MW (-86 to +331) |
+| During the break | reported total | 2.39% (2.21% to 2.62%) | +609 MW (+467 to +754) |
+| During the break | sum of zones | 2.23% (2.06% to 2.40%) | -109 MW (-243 to +29) |
+| Since then | reported total | 1.69% (1.50% to 1.90%) | +116 MW (-13 to +266) |
+| Since then | with charging added | 2.84% (2.72% to 2.95%) | -1,004 MW (-1,167 to -813) |
+
+During the break the forecast is close to demand with charging, and since then to demand without it. The forecast changed together with the zones.
 
 ## Load shed is not forecast error
 
@@ -73,15 +83,17 @@ Against the strongest baseline, the latest known value for the same clock hour.
 
 ## Growth at constant weather
 
-| Demand | 2016 | 2026 | Change |
-| --- | ---: | ---: | ---: |
-| Lowest hour of the day | 31,938 MW | 48,662 MW (48,348 to 48,919) | +52% |
-| Daily mean | 40,653 MW | 57,456 MW (57,142 to 57,736) | +41% |
-| Highest hour of the day | 48,873 MW | 66,295 MW (65,824 to 66,964) | +36% |
+Battery charging counts as demand in every year. The last two columns leave it out in 2026, when EIA gives it separately.
+
+| Demand | 2016 | 2026 | Change | 2026 without charging | Change |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Lowest hour of the day | 31,963 MW | 49,366 MW (49,047 to 49,653) | +54% | 48,681 MW | +52% |
+| Daily mean | 40,679 MW | 58,630 MW (58,353 to 58,933) | +44% | 57,477 MW | +41% |
+| Highest hour of the day | 48,901 MW | 67,335 MW (66,974 to 67,891) | +38% | 66,318 MW | +36% |
 
 ## Mean demand by weather zone
 
-Over the part of the year that every year has. Not adjusted for weather.
+Over the part of the year that every year has. Not adjusted for weather. From 15 December 2025 the zones leave battery charging out.
 
 | Zone | 2020 | 2026 | Change |
 | --- | ---: | ---: | ---: |
@@ -96,16 +108,18 @@ Over the part of the year that every year has. Not adjusted for weather.
 
 ## Largest three-hour rise of the day
 
-| Year | Demand, median | Demand, 95th pct | Net load, median | Net load, 95th pct | Net load rise ends 17:00-22:00 |
-| --- | ---: | ---: | ---: | ---: | ---: |
-| 2019 | 7,572 MW | 12,562 MW | 8,558 MW | 13,942 MW | 7% |
-| 2020 | 7,450 MW | 12,992 MW | 8,094 MW | 15,187 MW | 9% |
-| 2021 | 6,778 MW | 12,831 MW | 7,828 MW | 13,542 MW | 18% |
-| 2022 | 7,915 MW | 13,019 MW | 9,436 MW | 16,335 MW | 28% |
-| 2023 | 7,155 MW | 13,655 MW | 9,542 MW | 17,515 MW | 35% |
-| 2024 | 7,206 MW | 12,718 MW | 11,130 MW | 19,616 MW | 56% |
-| 2025 | 7,556 MW | 12,784 MW | 13,764 MW | 23,927 MW | 79% |
-| 2026 | 7,285 MW | 14,170 MW | 16,840 MW | 27,269 MW | 90% |
+Net load is demand minus wind and solar. Medians over the days of a year. The last three columns leave battery charging out of demand, for the years in which EIA gives it.
+
+| Year | Demand | Net load | Net load, 95th pct | Net load rise ends 18:00-22:00 | Demand, no charging | Net load, no charging | Ends 18:00-22:00 |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| 2019 | 7,572 MW | 8,558 MW | 13,942 MW | 7% |  |  |  |
+| 2020 | 7,450 MW | 8,094 MW | 15,187 MW | 9% |  |  |  |
+| 2021 | 6,778 MW | 7,828 MW | 13,542 MW | 18% |  |  |  |
+| 2022 | 7,915 MW | 9,436 MW | 16,335 MW | 28% |  |  |  |
+| 2023 | 7,155 MW | 9,542 MW | 17,515 MW | 35% |  |  |  |
+| 2024 | 7,196 MW | 11,041 MW | 19,431 MW | 56% |  |  |  |
+| 2025 | 8,073 MW | 13,006 MW | 22,924 MW | 83% | 7,556 MW | 13,764 MW | 79% |
+| 2026 | 9,175 MW | 15,570 MW | 25,516 MW | 95% | 7,285 MW | 16,840 MW | 90% |
 
 ## Unusual demand
 
@@ -150,7 +164,7 @@ Over the part of the year that every year has. Not adjusted for weather.
 | Not yet published | info | 1 | 24 |
 | Baseline cut-off | pass | 0 | 0 |
 | Clock changes | pass | 0 | 0 |
-| File layout | pass | 0 | 0 |
+| Files taken over | pass | 0 | 0 |
 | Rejected rows and cells | pass | 0 | 0 |
 | Shifted forecast | pass | 0 | 0 |
 | Stuck values | pass | 0 | 0 |

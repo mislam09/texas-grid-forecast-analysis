@@ -185,6 +185,7 @@ def _series_break(connection: duckdb.DuckDBPyConnection) -> list[str]:
         year_before = Scope(first - timedelta(days=365), first - timedelta(days=1))
         after = last + timedelta(days=1)
         rows = []
+        bias = {}
         for period, demand, scope in (
             ("The year before", "reported total", year_before),
             ("During the break", "reported total", Scope(first, last, "reported")),
@@ -194,8 +195,20 @@ def _series_break(connection: duckdb.DuckDBPyConnection) -> list[str]:
         ):
             result = accuracy(connection, scope)
             if result:
+                bias[period, demand] = abs(result[0].bias.value)
                 rows.append([period, demand, _percent(result[0].wape), _megawatts(result[0].bias)])
         lines += _table(["Period", "Against", "Error", "Bias"], rows)
+        if (
+            ("Since then", "with charging added") in bias
+            and bias["During the break", "sum of zones"]
+            < bias["During the break", "reported total"]
+            and bias["Since then", "reported total"] < bias["Since then", "with charging added"]
+        ):
+            lines += [
+                "During the break the forecast is close to demand with charging, and since then to"
+                " demand without it. The forecast changed together with the zones.",
+                "",
+            ]
     return lines
 
 

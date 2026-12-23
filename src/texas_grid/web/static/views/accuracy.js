@@ -15,7 +15,7 @@ const SEGMENTS = {
 };
 const NOTES = {
   clock_hour: "Hours are named by their start, in local time.",
-  temperature_band: "Bands of daily mean temperature over all years, weighted across five cities by demand.",
+  temperature_band: "Bands of daily mean temperature over all loaded years, weighted across five cities by their demand in 2020.",
   load_band: "Bands within each year, by the forecast and not by actual demand. Sorting by actual demand would sort hours by forecast error.",
   ramp_band: "Bands within each year, by the change in the forecast over three hours.",
 };

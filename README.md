@@ -12,9 +12,9 @@ Operating days 1 July 2015 to 21 December 2026, from files downloaded on 23 Dece
 
 - **The forecast is good.** Its error is 2.35% of demand [2.25, 2.45], or 1,109 MW. It removes 64% [62, 65] of the error of the best simple baseline that used only data known by 10:00 the day before. 2026 is the best year, at 1.68%.
 - **A small average bias hides a daily pattern.** Overall the forecast is 110 MW too high. In 2022 it was about 650 MW too low from 02:00 to 06:00 and about 790 MW too high from 13:00 to 17:00. It is strongest in 2022 and 2023 and present in every year but 2020.
-- **The apparent jump in bias in 2025 comes from the data.** From 23 October 2024 to 14 December 2025 the reported total is on average 725 MW below the sum of ERCOT's own eight weather zones. Against the reported total the forecast looks 609 MW too high [467, 754]. Against the zones it is 109 MW too low [-243, 29], no different from zero. The gap starts on the day EIA's battery column first has values, and its shape over the day follows battery charging (correlation 0.97). That makes charging the likely cause. It was not confirmed with EIA or ERCOT.
-- **Base load grew faster than the peak.** With the weather held constant, the lowest hour of the day grew 52% from 2016 to 2026, the daily mean 41% and the highest hour 36%. The Far West zone doubled its mean demand between 2020 and 2026.
-- **The net-load ramp doubled and moved to the evening as solar grew.** The largest three-hour rise in net load (demand minus wind and solar) on a median day went from 8.6 GW in 2019 to 16.8 GW in 2026. It now ends between 17:00 and 22:00 on 90% of days, up from 7%. The same rise in demand alone did not change.
+- **The apparent jump in bias in 2025 is battery charging, counted in one figure and not in the other.** From 23 October 2024 to 14 December 2025 the reported total is on average 725 MW below the sum of ERCOT's own eight weather zones. Hour by hour that gap is the charging energy listed in the same files: correlation 0.997 over 9,934 hours, typically 35 MW apart. The zones and the forecast counted charging as demand, and the total did not. Against the total the forecast looks 609 MW too high [467, 754]. Against the zones it is 109 MW too low [-243, 29], no different from zero. On 15 December 2025 the zones and the forecast dropped charging as well, and the gap closed.
+- **Base load grew faster than the peak.** With the weather held constant, the lowest hour of the day grew 54% from 2016 to 2026, the daily mean 44% and the highest hour 38%. Without battery charging it is 52%, 41% and 36%. The Far West zone doubled its mean demand between 2020 and 2026.
+- **The net-load ramp nearly doubled and moved to the evening as solar grew.** The largest three-hour rise in net load (demand minus wind and solar) on a median day went from 8.6 GW in 2019 to 15.6 GW in 2026, or to 16.8 GW if battery charging is not counted as demand. It now ends between 18:00 and 22:00 on 95% of days, up from 7%.
 - **Most unusual demand comes with cold weather.** Of 63 events of eight hours or more, 48 are high demand on days at least 4 °C colder than usual. In the ten largest the forecast had 84% or more of the deviation. It saw least of the drop during Hurricane Beryl, when many customers lost power: 44%.
 
 ## Quick start
@@ -28,11 +28,11 @@ uv run texas-grid run        # 45 files, a minute or two
 uv run texas-grid serve      # http://127.0.0.1:8000
 ```
 
-`uv run texas-grid run --since 2024` fetches only recent years. Run the same command again at any time to update. If nothing changed at the source, it stops after asking.
+Run the same command again at any time to update. If nothing changed at the source, it stops after asking. `uv run texas-grid run --since 2024` fetches only recent years. Errors and growth for those years stay the same. What counts as unusual demand and as a hot or cold day is then judged by the loaded years alone, so those results differ from a full run.
 
 | Command | Purpose |
 | --- | --- |
-| `texas-grid run` | Fetch what is new and update the results. `--offline` uses stored files, `--recheck` asks about old files too, `--rebuild` derives every table again |
+| `texas-grid run` | Fetch what is new and update the results. `--offline` uses stored files, `--recheck` asks about old files too, `--rebuild` derives every table again, `--accept FILE` loads a file that was refused as too short |
 | `texas-grid serve` | Start the application. `--port` changes the port |
 | `texas-grid report` | Print the findings as Markdown. `--output FILE` writes them to a file |
 
@@ -58,9 +58,9 @@ fetch ─ load ─ model ─ quality ─┬─ anomalies ─┬─ publish
 
 One process runs these steps in order. A step is skipped if neither its input nor its code has changed since it last succeeded. Every run and step is recorded in the warehouse.
 
-**Fetching.** Each file is requested with `If-Modified-Since`. EIA rewrites old files without changing them, so the content is compared by checksum too. Only the ERCOT lines are kept, byte for byte, one compressed file per version. A download that ends early is detected and repeated. Closed half-years are checked again every 30 days.
+**Fetching.** Each file is requested with `If-Modified-Since`. EIA rewrites old files without changing them, so the content is compared by checksum too. Only the ERCOT lines are kept, byte for byte, one compressed file per version. A download that ends early is repeated. A version that arrives whole but lacks more than 72 values of a series that the one before had is refused: the earlier values stay in use, and the run ends as partial and says why. Closed half-years are checked again every 30 days.
 
-**Loading.** Column names changed in July 2018 and July 2024. Each layout is declared by name, and a file that fits none is refused while its earlier values stay in use. Rows with a wrong or repeated timestamp, and values that are not numbers or are out of range, go to a quarantine table with the reason. When a value changes, the old one is kept as a revision.
+**Loading.** Column names changed in July 2018 and July 2024. Each layout is declared by name, and a file that fits none is refused while its earlier values stay in use. Rows with a wrong or repeated timestamp, and values that are not numbers or are out of range, go to a quarantine table with the reason. When a value changes, goes or comes back, the old one is kept as a revision. After a change to the program all stored files are parsed again, so an ordinary run gives the same tables as a rebuild.
 
 **Time.** The key is the hour ending in UTC. Local dates and hours are derived from it, so the days of 23 and 25 hours need no special cases. EIA's own local labels are used only as a cross-check.
 
@@ -75,7 +75,8 @@ The analysis is SQL, in [`src/texas_grid/sql`](src/texas_grid/sql). Python does 
 - **When the forecast was made.** Form EIA-930 asks for "yesterday's hourly day-ahead demand forecast for today" ([instructions](https://www.eia.gov/survey/form/eia_930/instructions.pdf)). So the forecast was made the day before, at an hour nobody records. The baselines here may use demand up to 10:00 Central on that day, when ERCOT's day-ahead market closes. This is an assumption. With midnight at the start of the day the forecast removes 68% of the baseline's error, and with midnight at the end 53%.
 - **Same hours for all.** A score counts an hour only if demand, forecast and all baselines have a value. That is 97.5% of the hours with demand.
 - **Imputed demand is never used.** EIA fills some gaps in demand with the forecast itself ([method](https://www.eia.gov/electricity/930-content/about.html)). All 216 imputed ERCOT hours are of this kind. Scoring against them would be circular.
-- **Which demand.** The "comparable" series uses the sum of zones on the days of the break described above and the reported total otherwise. The application can switch to the reported total throughout.
+- **Which demand.** EIA's instructions ask for energy used to charge storage to be left out of demand and counted as negative generation. The reported total has done so since 23 October 2024, the zones and the forecast since 15 December 2025. The forecast is therefore judged by what it counts itself: the sum of zones between those dates and the reported total otherwise. The application can switch to the reported total throughout, or to the total with charging added back. ERCOT began to [model batteries as a single device](https://www.ercot.com/news/release/12052025-ercot-goes-live) on 5 December 2025. That may be why the zones and the forecast changed ten days later, but this was not confirmed.
+- **Trends count battery charging as demand**, because that is the one definition that holds in all years. Before October 2024 EIA's figures include it and do not show how much it was. Figures without charging are given next to it from 2025 on.
 - **Load shed.** 71 hours in February 2021 are left out, because demand was cut by order. A switch includes them.
 - **Load and ramp bands use the forecast, not the outcome.** Sorting hours by actual demand would sort them by forecast error.
 - **Intervals** come from a bootstrap over blocks of 14 days. Errors on neighbouring days are correlated, and treating hours as independent would give intervals that are far too narrow. The Diebold-Mariano test allows for the same correlation. Data in fewer than six blocks, about ten weeks, gets neither: in a simulation, intervals from two blocks covered the truth 68% of the time instead of 95%.
@@ -84,9 +85,11 @@ The analysis is SQL, in [`src/texas_grid/sql`](src/texas_grid/sql). Python does 
 
 - The revision history starts with your own first run. EIA does not publish old versions.
 - The data has gaps, for example 1 and 2 July 2018, 10 to 12 November 2018 and 4 to 6 December 2025. They are shown, not filled.
-- Temperature comes from five airports, weighted by the demand they stand for. It says nothing about humidity, wind or cloud.
+- Since 15 December 2025 EIA gives charging only net of what other batteries discharge in the same hour, so demand with charging is slightly too low from then on. During the break, when both were given, the overlap was 184 MW on average.
+- Temperature comes from five airports, weighted by the demand they stood for in 2020. It says nothing about humidity, wind or cloud.
 - Possible causes come from temperature, holidays, data problems and a short list of [known events](src/texas_grid/reference/known_events.csv) with sources. The list is not complete.
-- Growth by zone is not adjusted for weather.
+- Growth by zone is not adjusted for weather, and EIA does not give battery charging by zone.
+- The limit of 72 values for a file that is too short is a judgement. No real revision by EIA has been seen since this project began on 23 December 2026.
 - Fuel data starts in July 2018, so net load does too. Trends use years with at least 330 days of data.
 - The server has no login. It listens on this machine only, unless you change `--host`.
 
@@ -97,7 +100,7 @@ uv run pytest
 uv run ruff check
 ```
 
-The tests run without network access. They use a small sample cut from the real files and a local server that can send truncated, unchanged, revised or failing responses. Among other things they change all demand after the cut-off and check that no baseline moves, interrupt a load and resume it, and compare a rebuild with the incremental result table by table.
+The tests run without network access. They use a small sample cut from the real files and a local server that can send truncated, unchanged, revised or failing responses. Among other things they change all demand after the cut-off and check that no baseline moves, interrupt a load and resume it, serve a file cut short, change a parsing rule, and compare a rebuild with the incremental result table by table.
 
 ## Benchmarks
 
