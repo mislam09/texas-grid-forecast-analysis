@@ -1,0 +1,44 @@
+# A weekly run against the live sources. It shows early when EIA changes a file layout, and it keeps
+# the findings as an artifact. The data directory is cached, so only changed files are downloaded.
+name: Refresh
+
+on:
+  schedule:
+    - cron: "17 15 * * 1"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: refresh
+
+jobs:
+  refresh:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+        with:
+          enable-cache: true
+      - uses: actions/cache@v6
+        with:
+          path: data
+          key: data-${{ github.run_id }}
+          restore-keys: data-
+      - run: uv sync --locked --no-dev
+      - name: Fetch and analyse
+        run: uv run --no-dev texas-grid run
+      - name: Write the findings
+        if: ${{ !cancelled() }}
+        run: |
+          uv run --no-dev texas-grid report --output findings.md
+          cat findings.md >> "$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@v7
+        if: ${{ !cancelled() }}
+        with:
+          name: findings
+          path: findings.md

@@ -1,0 +1,37 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+        with:
+          enable-cache: true
+      - run: uv sync --locked
+      - run: uv run ruff check
+      - run: uv run ruff format --check
+      - run: uv run pytest
+      - name: Check that the built package brings its SQL and web files
+        run: |
+          uv build --wheel
+          uvx --python 3.13 --from dist/*.whl python -c "
+          from importlib.resources import files
+          root = files('texas_grid')
+          for path in ('sql/10_hours.sql', 'web/static/index.html', 'reference/known_events.csv'):
+              assert (root / path).is_file(), path"
