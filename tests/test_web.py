@@ -1,0 +1,150 @@
+import json
+import os
+import threading
+from datetime import date
+
+import duckdb
+import pytest
+from fastapi.testclient import TestClient
+
+from texas_grid import publish
+from texas_grid.config import Paths
+from texas_grid.web.app import create_app
+
+FEBRUARY = {"from": "2021-02-01", "to": "2021-02-22"}
+READS = [
+    "meta", "summary", "accuracy", "worst-days", "bias-profile", "events", "unexplained-days",
+    "trends", "quality",
+]  # fmt: skip
+
+
+@pytest.fixture
+def client(built):
+    with TestClient(create_app(built)) as client:
+        yield client
+
+
+@pytest.mark.parametrize("path", READS)
+def test_every_read_works_with_and_without_a_period(client, path):
+    for parameters in ({}, FEBRUARY, {"from": "2030-01-01", "to": "2030-01-02"}):
+        response = client.get(f"/api/{path}", params=parameters)
+        assert response.status_code == 200
+        json.loads(response.text, parse_constant=lambda name: pytest.fail(f"{name} is not JSON"))
+
+
+def test_reported_total_makes_the_forecast_look_biased_after_the_break(client):
+    period = {"from": "2024-10-23", "to": "2024-11-10"}
+    comparable = client.get("/api/summary", params=period).json()["overall"]
+    reported = client.get("/api/summary", params={**period, "basis": "reported"}).json()["overall"]
+    # The reported total leaves out several hundred megawatts, which would look like a high bias.
+    assert reported["bias"]["value"] - comparable["bias"]["value"] > 300
+
+
+@pytest.mark.parametrize(
+    ("path", "parameters", "message"),
+    [
+        ("summary", {"from": "2021-02-22", "to": "2021-02-01"}, "ends before it starts"),
+        ("accuracy", {"segment": "year; DROP TABLE hour_fact"}, "Unknown segment"),
+        ("hours", {"from": "2020-01-01", "to": "2021-01-01"}, "limited to 62 days"),
+    ],
+)
+def test_bad_question_gets_a_reason(client, path, parameters, message):
+    response = client.get(f"/api/{path}", params=parameters)
+    assert response.status_code == 422
+    assert message in response.json()["detail"]
+
+
+@pytest.mark.parametrize(
+    ("path", "parameters"),
+    [
+        ("summary", {"from": "last week"}),
+        ("summary", {"basis": "imputed"}),
+        ("worst-days", {"limit": "0"}),
+    ],
+)
+def test_malformed_question_is_refused(client, path, parameters):
+    assert client.get(f"/api/{path}", params=parameters).status_code == 422
+
+
+def test_quality_for_a_period_counts_only_that_period(client):
+    whole = {row["check_id"]: row for row in client.get("/api/quality").json()["checks"]}
+    february = client.get("/api/quality", params=FEBRUARY).json()
+    part = {row["check_id"]: row for row in february["checks"]}
+    assert whole["series_break"]["hours"] > 0
+    assert part["series_break"]["result"] == "pass"
+    assert whole.keys() == part.keys()
+    assert {day["operating_day"] for day in february["days"]} == {
+        f"2021-02-{day:02}" for day in range(1, 23)
+    }
+
+
+def test_before_the_first_run_the_reader_is_told_what_to_do(tmp_path):
+    with TestClient(create_app(Paths(tmp_path))) as client:
+        response = client.get("/api/meta")
+        assert response.status_code == 503
+        assert "texas-grid run" in response.json()["detail"]
+        assert client.get("/").status_code == 200
+
+
+def test_new_results_appear_without_a_restart(client, built):
+    before = client.get("/api/meta").json()
+    with duckdb.connect(str(built.warehouse)) as connection:
+        connection.execute("DELETE FROM hour_fact WHERE operating_day > '2024-10-31'")
+        publish.publish(connection, built.published)
+    after = client.get("/api/meta").json()
+    assert (before["last_day"], after["last_day"]) == ("2024-11-10", "2024-10-31")
+
+
+def test_requests_survive_results_being_replaced_under_them(client, built):
+    expected = client.get("/api/summary", params=FEBRUARY).json()
+    failures = []
+
+    def read():
+        for _ in range(40):
+            response = client.get("/api/summary", params=FEBRUARY)
+            if response.status_code != 200 or response.json() != expected:
+                failures.append(response.text)
+
+    readers = [threading.Thread(target=read) for _ in range(3)]
+    for reader in readers:
+        reader.start()
+    copy = built.root / "copy"
+    for _ in range(10):
+        copy.write_bytes(built.published.read_bytes())
+        os.replace(copy, built.published)
+    for reader in readers:
+        reader.join()
+    assert failures == []
+
+
+def test_failed_publish_leaves_the_old_results_and_no_debris(built, monkeypatch):
+    before = built.published.read_bytes()
+    monkeypatch.setattr(publish, "TABLES", (*publish.TABLES, "no_such_table"))
+    with (
+        duckdb.connect(str(built.warehouse)) as connection,
+        pytest.raises(duckdb.CatalogException),
+    ):
+        publish.publish(connection, built.published)
+    assert built.published.read_bytes() == before
+    assert not [path for path in built.root.iterdir() if path.name.endswith(".new")]
+
+
+def test_event_facts_and_possible_causes_are_separate_fields(client):
+    events = client.get("/api/events", params=FEBRUARY).json()
+    assert [event["first_day"] for event in events] == ["2021-02-11", "2021-02-18"]
+    storm = events[1]
+    assert {candidate["kind"] for candidate in storm["candidates"]} == {
+        "storm outages",
+        "temperature",
+    }
+    sourced = [candidate for candidate in storm["candidates"] if candidate["source_url"]]
+    assert sourced
+    assert "cause" not in storm
+
+
+def test_hours_of_the_long_day_can_be_told_apart(client):
+    hours = client.get("/api/hours", params={"from": "2020-11-01", "to": "2020-11-01"}).json()
+    assert len(hours) == 25
+    assert len({hour["utc_end"] for hour in hours}) == 25
+    assert len({hour["local_end"] for hour in hours}) == 24
+    assert date.fromisoformat(hours[0]["operating_day"]) == date(2020, 11, 1)
