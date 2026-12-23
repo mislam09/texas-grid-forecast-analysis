@@ -1,6 +1,6 @@
 -- Checks with recorded results. Every finding has a period, so the application can show what was
--- wrong in any range of dates. Severity: 'fail' means that demand or its
--- forecast is missing or not usable, 'warn' that something needs care, 'info' is expected behaviour worth knowing.
+-- wrong in any range of dates. Severity: 'fail' means that demand or its forecast is missing or not
+-- usable, 'warn' that something needs care, 'info' that something is worth knowing but normal.
 
 CREATE OR REPLACE TABLE quality_finding AS
 WITH core AS (
@@ -72,10 +72,11 @@ issue AS (
     FROM hour_fact JOIN series_break_day USING (operating_day)
     UNION ALL
     SELECT 'spike', series, utc_end, 'warn', 'Single hour out of line with both neighbours',
-           value - (before + after) / 2
+           CASE WHEN value > before THEN value - greatest(before, after)
+                ELSE value - least(before, after) END
     FROM neighbours
     WHERE span = INTERVAL 2 HOUR
-      AND abs(value - (before + after) / 2) > greatest($spike_mw, abs(after - before))
+      AND (value - greatest(before, after) > $spike_mw OR least(before, after) - value > $spike_mw)
     UNION ALL
     SELECT 'flat', series, utc_end, 'warn', 'Same value for four hours or more', value
     FROM (SELECT *, count(*) OVER (PARTITION BY series, value, run) AS length FROM repeated)
@@ -115,7 +116,7 @@ WITH checks(check_id, name, method) AS (
     ('fuel_sum', 'Fuel totals', 'Fuels add up to net generation, within ' || $tolerance_mw || ' MW'),
     ('zone_sum', 'Zone totals', 'Eight zones add up to demand, within ' || $tolerance_mw || ' MW'),
     ('series_break', 'Change of definition', 'Zones and total differ on average for a week or more'),
-    ('spike', 'Spikes', 'One hour more than ' || $spike_mw || ' MW from the mean of its neighbours'),
+    ('spike', 'Spikes', 'One hour more than ' || $spike_mw || ' MW above or below both neighbours'),
     ('flat', 'Stuck values', 'Four or more equal hours in a row'),
     ('forecast_shift', 'Shifted forecast', 'Error spread halves when the day moves by one hour'),
     ('quarantine', 'Rejected rows and cells', 'Bad timestamps, duplicates, non-numbers, implausible values')

@@ -8,7 +8,9 @@ from texas_grid.warehouse import single_row, transaction
 TOLERANCE_MW = 500
 """Under 1% of average demand. Rounding and revisions stay far below it."""
 
-SPIKE_MW = 3_500
+SPIKE_MW = 2_500
+"""The sharpest real peaks, on winter mornings, stand up to 1,950 MW above both neighbours in demand
+and generation alike (2015-2026)."""
 
 
 def build(connection: duckdb.DuckDBPyConnection) -> tuple[int, int]:
