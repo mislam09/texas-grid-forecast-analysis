@@ -24,7 +24,7 @@ You need [uv](https://docs.astral.sh/uv/) and macOS or Linux. No API key is need
 ```sh
 git clone https://github.com/mislam09/texas-grid-forecast-analysis
 cd texas-grid-forecast-analysis
-uv run texas-grid run        # 45 files, a minute or two
+uv run texas-grid run        # 45 files, one to three minutes
 uv run texas-grid serve      # http://127.0.0.1:8000
 ```
 
