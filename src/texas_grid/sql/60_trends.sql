@@ -38,7 +38,8 @@ ramps AS (
 ),
 daily AS (
     SELECT year, operating_day, max(demand_ramp) AS demand_ramp, max(net_ramp) AS net_ramp,
-           arg_max(clock_hour, net_ramp) AS net_ramp_ends, arg_max(clock_hour, net_load) AS net_peak_hour
+           arg_max(clock_hour, net_ramp ORDER BY utc_end) AS net_ramp_ends,
+           arg_max(clock_hour, net_load ORDER BY utc_end) AS net_peak_hour
     FROM ramps WHERE span = INTERVAL 3 HOUR
     GROUP BY ALL HAVING count(*) >= 20
 )

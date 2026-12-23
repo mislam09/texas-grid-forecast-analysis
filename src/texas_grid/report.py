@@ -5,6 +5,7 @@ from datetime import date, timedelta
 import duckdb
 
 from texas_grid.accuracy import Scope, accuracy, compare_with_baseline, peak_accuracy
+from texas_grid.anomalies import NOTABLE_DEPARTURE_C
 from texas_grid.model import BASELINES, CUTOFF_HOURS
 from texas_grid.stats import Interval
 from texas_grid.warehouse import single_row
@@ -29,10 +30,12 @@ def report(connection: duckdb.DuckDBPyConnection) -> str:
     sections = [
         _overall(connection, scope),
         _by_year(connection, scope),
+        _by_time_of_day(connection),
         _series_break(connection),
         _load_shed(connection, scope),
         _cutoffs(connection, scope),
         _growth(connection),
+        _zones(connection),
         _ramps(connection),
         _events(connection),
         _quality(connection),
@@ -102,6 +105,54 @@ def _by_year(connection: duckdb.DuckDBPyConnection, scope: Scope) -> list[str]:
     ]
 
 
+def _by_time_of_day(connection: duckdb.DuckDBPyConnection) -> list[str]:
+    rows = connection.execute(
+        """
+        SELECT year, avg(bias_mw) FILTER (clock_hour BETWEEN 2 AND 5),
+               avg(bias_mw) FILTER (clock_hour BETWEEN 13 AND 16)
+        FROM bias_profile GROUP BY year ORDER BY year
+        """
+    ).fetchall()
+    return [
+        "## Bias by time of day",
+        "",
+        *_table(
+            ["Year", "02:00 to 06:00", "13:00 to 17:00"],
+            [[str(year), *(f"{value:+,.0f} MW" for value in values)] for year, *values in rows],
+        ),
+    ]
+
+
+def _battery_evidence(connection: duckdb.DuckDBPyConnection, first: date, last: date) -> str:
+    """How the gap relates to battery charging, which EIA reports as negative output later on."""
+    (reported_from,) = single_row(
+        connection, "SELECT min(operating_day) FROM hour_fact WHERE battery IS NOT NULL"
+    )
+    (correlation,) = single_row(
+        connection,
+        """
+        WITH gap AS (
+            SELECT clock_hour, avg(demand_zones - demand_total) AS mw FROM hour_fact
+            WHERE operating_day BETWEEN $first AND $last GROUP BY clock_hour
+        ),
+        charging AS (
+            SELECT clock_hour, avg(-least(battery, 0)) AS mw FROM hour_fact
+            WHERE operating_day > $last GROUP BY clock_hour
+        )
+        SELECT corr(gap.mw, charging.mw) FROM gap JOIN charging USING (clock_hour)
+        """,
+        {"first": first, "last": last},
+    )
+    if reported_from is None or correlation is None:
+        return ""
+    return (
+        f" EIA's battery column has its first value on {reported_from:%-d %B %Y}. By hour of day,"
+        " the gap and the battery charging reported afterwards have a correlation of"
+        f" {correlation:.2f}. Charging is therefore the likely cause. This was not confirmed with"
+        " EIA or ERCOT."
+    )
+
+
 def _series_break(connection: duckdb.DuckDBPyConnection) -> list[str]:
     breaks = connection.execute(
         """
@@ -122,7 +173,8 @@ def _series_break(connection: duckdb.DuckDBPyConnection) -> list[str]:
             "## A break in the demand series, not in the forecast",
             "",
             f"From {first:%-d %B %Y} to {last:%-d %B %Y} the reported total is on average"
-            f" {gap:,.0f} MW below the sum of the eight zones.",
+            f" {gap:,.0f} MW below the sum of the eight zones."
+            + _battery_evidence(connection, first, last),
             "",
         ]
         rows = [
@@ -219,6 +271,30 @@ def _growth(connection: duckdb.DuckDBPyConnection) -> list[str]:
     ]
 
 
+def _zones(connection: duckdb.DuckDBPyConnection) -> list[str]:
+    rows = connection.execute(
+        """
+        SELECT zone, min(year), arg_min(mean_mw, year), max(year), arg_max(mean_mw, year)
+        FROM zone_year GROUP BY zone ORDER BY arg_max(mean_mw, year) - arg_min(mean_mw, year) DESC
+        """
+    ).fetchall()
+    if not rows or rows[0][1] == rows[0][3]:
+        return []
+    return [
+        "## Mean demand by weather zone",
+        "",
+        "Over the part of the year that every year has. Not adjusted for weather.",
+        "",
+        *_table(
+            ["Zone", str(rows[0][1]), str(rows[0][3]), "Change"],
+            [
+                [zone, f"{old:,.0f} MW", f"{new:,.0f} MW", f"{new / old - 1:+.0%}"]
+                for zone, _, old, _, new in rows
+            ],
+        ),
+    ]
+
+
 def _ramps(connection: duckdb.DuckDBPyConnection) -> list[str]:
     rows = connection.execute("SELECT * EXCLUDE (days, net_ramp_max) FROM ramp_year").fetchall()
     if not rows:
@@ -243,34 +319,51 @@ def _ramps(connection: duckdb.DuckDBPyConnection) -> list[str]:
     ]
 
 
-def _events(connection: duckdb.DuckDBPyConnection) -> list[str]:
+def _event_table(connection: duckdb.DuckDBPyConnection, condition: str) -> list[str]:
     rows = connection.execute(
-        """
+        f"""
         SELECT first_day, last_day, deviation_gwh, deviation_percent, anticipated_percent,
                coalesce((SELECT string_agg(kind, ', ' ORDER BY kind) FROM event_candidate AS c
                          WHERE c.event_id = e.event_id), 'none recorded')
-        FROM anomaly_event AS e ORDER BY abs(deviation_gwh) DESC LIMIT 10
+        FROM anomaly_event AS e WHERE {condition} ORDER BY abs(deviation_gwh) DESC LIMIT 10
         """
     ).fetchall()
-    (count,) = single_row(connection, "SELECT count(*) FROM anomaly_event")
+    return _table(
+        ["Days", "Energy", "Against usual", "In the forecast", "Candidate causes"],
+        [
+            [
+                f"{first} to {last}",
+                f"{energy:+,.0f} GWh",
+                f"{percent:+.0f}%",
+                f"{anticipated:.0f}%" if anticipated is not None else "",
+                causes,
+            ]
+            for first, last, energy, percent, anticipated, causes in rows
+        ],
+    )
+
+
+def _events(connection: duckdb.DuckDBPyConnection) -> list[str]:
+    high, low, cold = single_row(
+        connection,
+        """
+        SELECT count(*) FILTER (direction = 'high'), count(*) FILTER (direction = 'low'),
+               count(*) FILTER (direction = 'high' AND event_id IN (
+                   SELECT event_id FROM event_candidate
+                   WHERE kind = 'temperature' AND evidence LIKE '%colder%'))
+        FROM anomaly_event
+        """,
+    )
     return [
         "## Unusual demand",
         "",
-        f"{count} events. The ten largest by energy:",
+        f"{high + low} events: {high} of high demand, {cold} of them at least"
+        f" {NOTABLE_DEPARTURE_C:.0f} °C colder than usual, and {low} of low demand."
+        " The largest by energy:",
         "",
-        *_table(
-            ["Days", "Energy", "Against usual", "In the forecast", "Candidate causes"],
-            [
-                [
-                    f"{first} to {last}",
-                    f"{energy:+,.0f} GWh",
-                    f"{percent:+.0f}%",
-                    f"{anticipated:.0f}%" if anticipated is not None else "",
-                    causes,
-                ]
-                for first, last, energy, percent, anticipated, causes in rows
-            ],
-        ),
+        *_event_table(connection, "direction = 'high'"),
+        "",
+        *_event_table(connection, "direction = 'low'"),
     ]
 
 
