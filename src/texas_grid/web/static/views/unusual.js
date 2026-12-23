@@ -48,7 +48,9 @@ async function detail(get, event) {
           fact("Largest hour", signedMw(event.largest_mw)),
           fact("Already in the forecast", event.anticipated_percent === null ? "not known" : `${event.anticipated_percent.toFixed(0)}%`),
           fact("Mean forecast error", event.forecast_error_mw === null ? "not known" : signedMw(event.forecast_error_mw)),
-          fact("Unusual hours", String(event.unusual_hours)))),
+          fact("Unusual hours", String(event.unusual_hours))),
+        event.curtailed_hours ? h("p", { class: "note" },
+          `Demand was cut by order in ${event.curtailed_hours} of these hours. Without the cut it would have been higher.`) : null),
       h("div", {}, h("h3", {}, "Possible causes"),
         event.candidates.length
           ? h("ul", { class: "candidates" }, event.candidates.map(({ evidence, source_url }) =>

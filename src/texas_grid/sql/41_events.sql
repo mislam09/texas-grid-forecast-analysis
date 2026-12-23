@@ -29,6 +29,7 @@ measured AS (
            100 * (sum(x.demand) / sum(x.expected ORDER BY x.utc_end) - 1) AS deviation_percent,
            arg_max(x.demand - x.expected, abs(x.demand - x.expected) ORDER BY x.utc_end) AS largest_mw,
            avg(x.forecast - x.demand) AS forecast_error_mw,
+           count(*) FILTER (x.curtailed)::INTEGER AS curtailed_hours,
            -- 100% means the day-ahead forecast had the whole deviation, 0% none of it.
            100 * sum(x.forecast - x.expected ORDER BY x.utc_end)
                / sum(x.demand - x.expected ORDER BY x.utc_end) AS anticipated_percent
@@ -62,7 +63,9 @@ FROM anomaly_event AS e JOIN day_fact AS d ON d.operating_day BETWEEN e.first_da
 WHERE d.holiday IS NOT NULL AND e.direction = 'low'
 UNION ALL
 SELECT e.event_id, k.kind, k.name || ': ' || k.note, k.source_url
-FROM anomaly_event AS e JOIN known_event AS k ON k.utc_start < e.last_hour AND k.utc_end >= e.first_hour
+FROM anomaly_event AS e JOIN known_event AS k
+  -- An outage does not explain high demand, even when it struck in the middle of it.
+  ON k.direction = e.direction AND k.utc_start < e.last_hour AND k.utc_end >= e.first_hour
 UNION ALL
 SELECT DISTINCT e.event_id, 'data quality', q.title || ' (' || q.series || ')', NULL
 FROM anomaly_event AS e

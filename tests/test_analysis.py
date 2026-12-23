@@ -155,8 +155,26 @@ def test_unusual_hours_become_events_with_only_the_causes_that_coincide(publishe
     assert events == [
         # The cold came first. The load shed began on 15 February and is not offered as a cause.
         ("high", date(2021, 2, 11), date(2021, 2, 12), ["temperature"]),
-        ("high", date(2021, 2, 18), date(2021, 2, 19), ["storm outages", "temperature"]),
+        # Customers were still without power here. That does not explain high demand either.
+        ("high", date(2021, 2, 18), date(2021, 2, 19), ["temperature"]),
     ]
+
+
+def test_order_to_cut_demand_can_explain_only_low_demand(warehouse):
+    warehouse.execute(
+        """UPDATE observation SET value = value * 0.2 WHERE series = 'demand'
+        AND ts BETWEEN '2021-02-16 08:00' AND '2021-02-17 08:00'"""
+    )
+    model.build(warehouse)
+    quality.build(warehouse)
+    anomalies.build(warehouse)
+    events = warehouse.execute(
+        """SELECT direction, curtailed_hours, EXISTS (
+            FROM event_candidate AS c WHERE c.event_id = e.event_id AND kind = 'load shed')
+        FROM anomaly_event AS e WHERE first_hour BETWEEN '2021-02-10' AND '2021-02-17'"""
+    ).fetchall()
+    assert ("low", 25, True) in events
+    assert all(not shed for direction, _, shed in events if direction == "high")
 
 
 def test_seven_unusual_hours_are_not_an_event(warehouse):

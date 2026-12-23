@@ -35,6 +35,7 @@ spread AS (
     FROM relative WHERE day_type <> 'holiday' AND NOT curtailed
     GROUP BY month, clock_hour
 )
-SELECT utc_end, operating_day, clock_hour, demand, forecast, expected, deviation, deviation / spread AS score
+SELECT utc_end, operating_day, clock_hour, demand, forecast, curtailed, expected, deviation,
+       deviation / spread AS score
 FROM relative JOIN spread USING (month, clock_hour)
 ORDER BY utc_end;

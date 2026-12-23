@@ -62,7 +62,7 @@ function timeTicks(low, high, width) {
   const ticks = [];
   if (days > 800) {
     const first = new Date(low).getUTCFullYear() + 1;
-    const step = Math.ceil((new Date(high).getUTCFullYear() - first + 1) / room);
+    const step = Math.ceil((new Date(high).getUTCFullYear() - first + 1) / Math.max(2, Math.floor(width / 60)));
     for (let year = first; Date.UTC(year) <= high; year += step) ticks.push([Date.UTC(year), String(year)]);
   } else if (days > 62) {
     const step = [1, 2, 3, 6, 12].find((months) => days / 30 / months <= room) ?? 12;

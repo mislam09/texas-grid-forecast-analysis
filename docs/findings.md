@@ -113,7 +113,7 @@ Over the part of the year that every year has. Not adjusted for weather.
 
 | Days | Energy | Against usual | In the forecast | Candidate causes |
 | --- | ---: | ---: | ---: | ---: |
-| 2021-02-10 to 2021-02-15 | +2,340 GWh | +53% | 90% | load shed, temperature |
+| 2021-02-10 to 2021-02-15 | +2,340 GWh | +53% | 90% | temperature |
 | 2025-02-18 to 2025-02-22 | +1,951 GWh | +46% | 103% | temperature |
 | 2024-01-14 to 2024-01-17 | +1,929 GWh | +48% | 102% | temperature |
 | 2022-12-22 to 2022-12-26 | +1,651 GWh | +43% | 89% | temperature |
