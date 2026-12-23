@@ -1,7 +1,8 @@
-import { legend, lines, stems } from "../charts.js";
+import { stems } from "../charts.js";
 import {
-  asTable, formatDay, formatDays, formatHour, gw, gwAxis, h, instant, mw, shiftDay, signedMw, table, whole,
+  formatDay, formatDays, h, instant, mw, shiftDay, signedMw, table, whole,
 } from "../dom.js";
+import { hourly } from "./hourly.js";
 
 const amount = (value) => `${value > 0 ? "+" : ""}${value.toFixed(0)}%`;
 const energy = (value) => `${value > 0 ? "+" : ""}${whole.format(value)} GWh`;
@@ -36,16 +37,9 @@ async function detail(get, event) {
   const hours = await get("hours", {
     from: shiftDay(event.first_day, -2), to: long ? shiftDay(event.first_day, 55) : shiftDay(event.last_day, 2),
   });
-  const local = new Map(hours.map((row) => [instant(row.utc_end), row.local_end]));
-  const points = (field) => hours.map((row) => [instant(row.utc_end), row[field]]);
-  const series = [
-    { name: "Demand", color: "var(--demand)", points: points("demand") },
-    { name: "Day-ahead forecast", color: "var(--forecast)", points: points("forecast") },
-    { name: "Usual", color: "var(--usual)", points: points("expected") },
-  ];
   const fact = (label, value) => h("div", {}, h("dt", {}, label), h("dd", {}, value));
   return h("section", {},
-    h("h2", {}, formatDays(event.first_day, event.last_day)),
+    h("h2", { id: "event", tabindex: -1 }, formatDays(event.first_day, event.last_day)),
     h("div", { class: "split" },
       h("div", {}, h("h3", {}, "Measured"),
         h("dl", { class: "facts" },
@@ -60,17 +54,10 @@ async function detail(get, event) {
           ? h("ul", { class: "candidates" }, event.candidates.map(({ evidence, source_url }) =>
             h("li", {}, evidence, source_url ? [" ", h("a", { href: source_url, rel: "noreferrer" }, "Source")] : null)))
           : h("p", { class: "note" }, "Nothing on record coincided: no holiday, no notable temperature, no listed event and no data problem."))),
-    legend(series.map(({ name, color }) => [name, color])),
-    lines(`Demand during the event of ${formatDays(event.first_day, event.last_day)}`, {
-      series, format: gw, axis: gwAxis, time: true, height: 300, heading: (time) => `Hour ending ${formatHour(local.get(time))}`,
+    ...hourly(`Demand during the event of ${formatDays(event.first_day, event.last_day)}`, hours, {
+      height: 300,
       shades: [{ from: instant(event.first_hour) - 3_600_000, to: instant(event.last_hour), label: "Event" }],
-    }),
-    asTable([
-      ["Hour ending", (row) => formatHour(row.local_end)],
-      ["Demand", (row) => row.demand === null ? row.demand_status : mw(row.demand), true],
-      ["Forecast", (row) => row.forecast === null ? "missing" : mw(row.forecast), true],
-      ["Usual", (row) => row.expected === null ? "" : mw(row.expected), true],
-    ], hours));
+    }));
 }
 
 const listing = (events, chosen, navigate) => table([

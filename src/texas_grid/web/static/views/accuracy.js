@@ -1,7 +1,8 @@
-import { diverging, heatmap, interval, legend, lines } from "../charts.js";
+import { diverging, heatmap, interval } from "../charts.js";
 import {
-  asTable, formatDay, formatHour, formatWeekday, gw, gwAxis, h, instant, mw, percent, s, shiftDay, signedMw, table, whole,
+  asTable, formatDay, formatWeekday, h, mw, percent, s, shiftDay, signedMw, table, whole,
 } from "../dom.js";
+import { hourly } from "./hourly.js";
 
 const SEGMENTS = {
   year: "Year",
@@ -136,7 +137,7 @@ function byHour(profile) {
   const hours = Array.from({ length: 24 }, (_, hour) => hour);
   return h("section", {},
     h("h2", {}, "Bias by hour and year"),
-    h("p", { class: "lede" }, "The forecast tends to be too low before dawn and too high in the afternoon. All years, on the comparable series, without the load shed."),
+    h("p", { class: "lede" }, "Which hours are regularly too low or too high, and when that changed. Always all years, on the comparable series, without the load shed."),
     h("p", { class: "legend" }, "Too low",
       h("span", { class: "scale", style: `background:linear-gradient(to right in oklab, var(--below), var(--middle), var(--above))` }),
       `Too high. Full color at ${whole.format(limit)} MW.`),
@@ -160,40 +161,19 @@ async function dayByDay({ get, worst, day, navigate }) {
   const list = h("div", {});
   const show = async (chosen) => {
     list.replaceChildren(table([
-      ["Day", (row) => h("button", { type: "button", onclick: () => open(row.operating_day) }, formatDay(row.operating_day))],
+      ["Day", (row) => h("button", { type: "button", class: "nowrap", onclick: () => open(row.operating_day) }, formatDay(row.operating_day))],
       ["Mean error", (row) => mw(row.mae), true],
       ["Bias", (row) => signedMw(row.bias), true],
       ["Coincided with", (row) => row.explanations.join(", ") || "nothing on record"],
     ], worst, (row) => ({ "data-active": row.operating_day === chosen })));
     const hours = await get("hours", { from: shiftDay(chosen, -1), to: shiftDay(chosen, 1) });
-    const points = (field) => hours.map((row) => [instant(row.utc_end), row[field]]);
-    const local = new Map(hours.map((row) => [instant(row.utc_end), row.local_end]));
-    const days = [...new Set(hours.map((row) => row.operating_day))];
-    const series = [
-      { name: "Demand", color: "var(--demand)", points: points("demand") },
-      { name: "Day-ahead forecast", color: "var(--forecast)", points: points("forecast") },
-      { name: "Usual for the season", color: "var(--usual)", points: points("expected") },
-    ];
     panel.replaceChildren(
       h("div", { class: "row-end" },
         h("h3", {}, formatWeekday(chosen)),
         h("span", {},
           h("button", { type: "button", onclick: () => open(shiftDay(chosen, -1)) }, "Day before"), " ",
           h("button", { type: "button", onclick: () => open(shiftDay(chosen, 1)) }, "Day after"))),
-      legend(series.map(({ name, color }) => [name, color])),
-      lines(`Demand and forecast around ${formatDay(chosen)}`, {
-        series, format: gw, axis: gwAxis, heading: (time) => `Hour ending ${formatHour(local.get(time))}`,
-        xTicks: days.map((each) => {
-          const own = hours.filter((row) => row.operating_day === each);
-          return [instant(own[Math.floor(own.length / 2)].utc_end), formatDay(each).slice(0, -5)];
-        }),
-      }),
-      asTable([
-        ["Hour ending", (row) => formatHour(row.local_end)],
-        ["Demand", (row) => row.demand === null ? row.demand_status : mw(row.demand), true],
-        ["Forecast", (row) => row.forecast === null ? "missing" : mw(row.forecast), true],
-        ["Usual", (row) => row.expected === null ? "" : mw(row.expected), true],
-      ], hours));
+      ...hourly(`Demand and forecast around ${formatDay(chosen)}`, hours));
   };
   const open = async (chosen) => {
     navigate({ day: chosen }, { replace: true });

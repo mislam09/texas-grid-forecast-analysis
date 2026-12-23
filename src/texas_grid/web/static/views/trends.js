@@ -1,5 +1,5 @@
 import { dumbbells, legend, lines, sequential } from "../charts.js";
-import { asTable, gw, gwAxis, h, mw, percent, table, whole } from "../dom.js";
+import { asTable, gw, gwAxis, h, mw, percent, whole } from "../dom.js";
 
 export const ignoresPeriod = true;
 
@@ -39,7 +39,7 @@ function growth(rows) {
   };
   const means = of("demand_mean");
   return h("section", {},
-    h("h2", {}, "The floor is rising faster than the peak"),
+    h("h2", {}, "Growth at constant weather"),
     h("p", { class: "lede" }, `With the weather held constant, the lowest hour of the day grew ${change("demand_low")} from ${means[0].year} to ${means.at(-1).year}, the daily mean ${change("demand_mean")} and the highest hour ${change("demand_peak")}. Bands are 95% intervals.`),
     lines("Demand at constant weather by year", {
       series, format: gw, axis: gwAxis, heading: String, height: 320, endRoom: 90,
@@ -54,7 +54,7 @@ function growth(rows) {
       ["Per °C colder at 4 °C", (row) => mw(row.heating_mw_per_c), true],
       ["Variance explained", (row) => percent(row.explained, 0), true],
     ], means),
-    h("p", { class: "note" }, "Each year gets its own response to temperature, applied to the weather of all days since 2016. Until October 2024 the reported total appears to include battery charging, afterwards not, which slightly understates recent growth."));
+    h("p", { class: "note" }, "Each year gets its own response to temperature, applied to the weather of all days since 2016. From 23 October 2024 the reported total appears to leave out battery charging, so growth since then is slightly understated."));
 }
 
 function netLoad(ramps, profile) {
@@ -66,7 +66,7 @@ function netLoad(ramps, profile) {
   }));
   const [first, last] = [ramps[0], ramps.at(-1)];
   return h("section", {},
-    h("h2", {}, "Solar moved the steepest rise into the evening"),
+    h("h2", {}, "How steeply the rest of the fleet has to rise"),
     h("p", { class: "lede" }, `Net load is demand minus solar and wind. Its largest three-hour rise on a typical day went from ${gw(first.net_ramp_median)} in ${first.year} to ${gw(last.net_ramp_median)} in ${last.year}, while the same rise in demand stayed near ${gw(last.demand_ramp_median)}. It now ends between 17:00 and 22:00 on ${percent(last.evening_share, 0)} of days, up from ${percent(first.evening_share, 0)}.`),
     h("div", { class: "split" },
       h("div", {}, h("h3", {}, "Largest three-hour rise, median day"),

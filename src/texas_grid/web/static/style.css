@@ -58,7 +58,7 @@ body {
 }
 h1 { font-size: 22px; line-height: 1.2; margin: 0; letter-spacing: -0.01em; }
 .masthead p { margin: 4px 0 0; color: var(--ink-2); }
-nav { display: flex; gap: 22px; overflow-x: auto; }
+nav { display: flex; flex-wrap: wrap; column-gap: 22px; }
 nav a {
   color: var(--ink-2); text-decoration: none; padding: 6px 0; white-space: nowrap;
   border-bottom: 2px solid transparent;
@@ -122,9 +122,10 @@ td { vertical-align: top; }
 tbody tr[data-active] { background: var(--band); }
 td button { min-height: 0; padding: 0; border: 0; background: none; color: inherit; text-align: left;
   text-decoration: underline; text-decoration-color: var(--rule); text-underline-offset: 3px; }
+td .nowrap { white-space: nowrap; }
 td button:hover { text-decoration-color: currentColor; }
 td.plot { padding: 0; width: 230px; min-width: 190px; }
-td.plot svg { display: block; }
+td.plot svg { display: block; margin-top: 2px; }
 
 .chart { position: relative; }
 .chart svg { display: block; width: 100%; overflow: visible; }

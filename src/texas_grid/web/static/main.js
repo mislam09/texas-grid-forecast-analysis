@@ -13,6 +13,7 @@ const { preset, from, to, basis, curtailed } = form.elements;
 
 let meta;
 let current;
+let shownEvent;
 
 async function get(path, parameters = {}) {
   const query = new URLSearchParams(Object.entries(parameters).filter(([, value]) => value !== undefined));
@@ -62,17 +63,20 @@ const presets = () => {
 };
 
 function fillForm({ name, parameters }) {
-  from.value = parameters.get("from") ?? meta.first_day;
-  to.value = parameters.get("to") ?? meta.last_day;
-  basis.value = parameters.get("basis") ?? "comparable";
+  // Fields refuse what is not a date or an option. The default takes its place.
+  const fill = (field, name, standard) => {
+    field.value = parameters.get(name) ?? "";
+    if (!field.value) field.value = standard;
+  };
+  fill(from, "from", meta.first_day);
+  fill(to, "to", meta.last_day);
+  fill(basis, "basis", "comparable");
   curtailed.checked = parameters.get("curtailed") === "true";
   const index = presets().findIndex(([, first, last]) => first === from.value && last === to.value);
   preset.value = index === -1 ? "custom" : String(index);
   for (const field of form.querySelectorAll("[data-only]")) field.hidden = field.dataset.only !== name;
-  const text = views[name].filterNote;
   form.hidden = views[name].ignoresPeriod === true;
-  note.hidden = !text;
-  note.textContent = text ?? "";
+  note.hidden = true;
 }
 
 async function render() {
@@ -107,6 +111,10 @@ async function render() {
     });
     if (signal.aborted) return;
     main.replaceChildren(...content);
+    // An event picked from the list or the timeline is shown further up or down the page.
+    const event = address.parameters.get("event");
+    if (event && shownEvent !== undefined && event !== shownEvent) document.getElementById("event")?.focus();
+    shownEvent = event;
   } catch (error) {
     if (signal.aborted) return;
     const message = error instanceof TypeError ? "The server cannot be reached." : error.message;

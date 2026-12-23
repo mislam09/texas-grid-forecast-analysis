@@ -20,7 +20,7 @@ function showTip(x, y, heading, lines) {
 }
 export const hideTip = () => { tip.hidden = true; };
 
-export function niceTicks(low, high, count) {
+function niceTicks(low, high, count) {
   const step = 10 ** Math.floor(Math.log10((high - low) / count || 1));
   const factor = [1, 2, 5, 10].find((candidate) => (high - low) / (step * candidate) <= count) ?? 10;
   const size = step * factor;
@@ -48,6 +48,13 @@ function responsive(label, draw) {
 export const legend = (items) =>
   h("ul", { class: "legend" }, items.map(([name, color, box]) =>
     h("li", {}, h("i", { style: `--key:${color}`, class: box ? "box" : null }), name)));
+
+const LABEL_WIDTH = 46;
+/** Every label, every second one and so on, whichever fits. */
+function thin(ticks, width) {
+  const every = Math.ceil((ticks.length * LABEL_WIDTH) / width);
+  return ticks.filter((_, index) => index % every === 0);
+}
 
 function timeTicks(low, high, width) {
   const days = (high - low) / 86_400_000;
@@ -169,7 +176,7 @@ export function lines(label, { series, height = 280, format, axis = format, head
     niceTicks(...bounds, Math.floor(height / 55)).map((tick) => s("g", {},
       s("line", { x1: MARGIN.left, x2: right, y1: y(tick), y2: y(tick), stroke: tick === 0 ? "var(--ink-2)" : "var(--grid)" }),
       s("text", { x: MARGIN.left - 8, y: y(tick) + 4, "text-anchor": "end" }, axis(tick)))),
-    (xTicks ?? (time ? timeTicks(xs[0], xs.at(-1), right - MARGIN.left) : xs.map((value) => [value, String(value)])))
+    thin(xTicks ?? (time ? timeTicks(xs[0], xs.at(-1), right - MARGIN.left) : xs.map((value) => [value, String(value)])), right - MARGIN.left)
       .map(([value, text]) => s("text", { x: x(value), y: height - 6, "text-anchor": "middle" }, text)),
     series.map(({ band, color }) => band ? s("path", {
       d: `${path(band.map(([px, lo]) => [px, lo]))}${path(band.toReversed().map(([px, , hi]) => [px, hi])).replace("M", "L")}Z`,
