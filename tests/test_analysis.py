@@ -187,3 +187,5 @@ def test_report_works_without_a_complete_year(published):
     assert "operating days 15 June 2018 to 10 November 2024" in text
     assert "None" not in text
     assert "nan" not in text
+    # One year, or none, is not a trend.
+    assert "constant weather" not in text

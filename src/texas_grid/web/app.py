@@ -1,6 +1,6 @@
 """HTTP routes. Each one answers a question about a period; none of them writes."""
 
-from collections.abc import AsyncIterator
+from collections.abc import AsyncIterator, Awaitable, Callable
 from contextlib import asynccontextmanager
 from datetime import date, timedelta
 from importlib import resources
@@ -8,7 +8,7 @@ from typing import Annotated, Any, Literal
 
 import duckdb
 from fastapi import Depends, FastAPI, HTTPException, Query, Request
-from fastapi.responses import JSONResponse
+from fastapi.responses import JSONResponse, Response
 from fastapi.staticfiles import StaticFiles
 
 from texas_grid.accuracy import (
@@ -89,6 +89,15 @@ def create_app(paths: Paths) -> FastAPI:
         return JSONResponse(
             {"detail": "There are no results yet. Run 'texas-grid run' first."}, status_code=503
         )
+
+    @app.middleware("http")
+    async def revalidate(
+        request: Request, call_next: Callable[[Request], Awaitable[Response]]
+    ) -> Response:
+        """Without this, browsers may keep parts of an older version of the application."""
+        response = await call_next(request)
+        response.headers["Cache-Control"] = "no-cache"
+        return response
 
     _add_accuracy_routes(app)
     _add_exploration_routes(app)

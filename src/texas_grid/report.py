@@ -247,7 +247,7 @@ def _growth(connection: duckdb.DuckDBPyConnection) -> list[str]:
         FROM trend_year GROUP BY outcome ORDER BY outcome
         """
     ).fetchall()
-    if not rows:
+    if not rows or rows[0][1] == rows[0][3]:
         return []
     labels = {
         "demand_low": "Lowest hour of the day",
@@ -362,7 +362,6 @@ def _events(connection: duckdb.DuckDBPyConnection) -> list[str]:
         " The largest by energy:",
         "",
         *_event_table(connection, "direction = 'high'"),
-        "",
         *_event_table(connection, "direction = 'low'"),
     ]
 

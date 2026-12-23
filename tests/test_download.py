@@ -1,3 +1,4 @@
+from dataclasses import replace
 from datetime import UTC, date, datetime, timedelta
 
 import httpx
@@ -97,6 +98,15 @@ def test_missing_file_fails_at_once(client, store, partition, source):
     result = get(client, store, partition)
     assert (result.outcome, result.attempts) == (Outcome.FAILED, 1)
     assert "404" in result.error
+
+
+def test_file_of_a_half_year_that_has_just_begun_may_be_missing(client, store, partition, source):
+    today = datetime.now(UTC).date()
+    source.faults[FILE] = ["404", "404"]
+    begun = replace(partition, first_day=today - timedelta(days=2), last_day=today)
+    assert get(client, store, begun).outcome is Outcome.NOT_PUBLISHED
+    overdue = replace(partition, first_day=today - timedelta(days=8), last_day=today)
+    assert get(client, store, overdue).outcome is Outcome.FAILED
 
 
 def test_one_failure_does_not_stop_the_others(store, source):

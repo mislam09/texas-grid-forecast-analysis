@@ -27,6 +27,9 @@ from texas_grid.sources import Dataset, Partition
 
 REVERIFY_AFTER = timedelta(days=30)
 RECENTLY_CLOSED = timedelta(days=60)
+FIRST_PUBLICATION = timedelta(days=7)
+"""How long after a half-year begins its file may still be missing without that being a fault."""
+
 ATTEMPTS = 4
 WORKERS = 4
 USER_AGENT = "texas-grid-forecast-analysis/0.1"
@@ -48,6 +51,7 @@ class Outcome(StrEnum):
     SAME_CONTENT = "same content"
     NOT_MODIFIED = "not modified"
     DEFERRED = "deferred"
+    NOT_PUBLISHED = "not published yet"
     FAILED = "failed"
 
 
@@ -150,6 +154,9 @@ def fetch_once(
         if response.status_code == httpx.codes.NOT_MODIFIED:
             store.record_check(partition.key, now, verified=True)
             return Outcome.NOT_MODIFIED, 0
+        is_new = state is None and now.date() - partition.first_day <= FIRST_PUBLICATION
+        if response.status_code == httpx.codes.NOT_FOUND and is_new:
+            return Outcome.NOT_PUBLISHED, 0
         response.raise_for_status()
         content = _slicer(partition.dataset)(_whole_lines(measured(response.iter_bytes())))
         announced = response.headers.get("Content-Length")

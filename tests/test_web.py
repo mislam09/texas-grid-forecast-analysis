@@ -148,3 +148,10 @@ def test_hours_of_the_long_day_can_be_told_apart(client):
     assert len({hour["utc_end"] for hour in hours}) == 25
     assert len({hour["local_end"] for hour in hours}) == 24
     assert date.fromisoformat(hours[0]["operating_day"]) == date(2020, 11, 1)
+
+
+def test_browser_checks_for_a_newer_version_of_each_script(client):
+    first = client.get("/main.js")
+    assert first.headers["Cache-Control"] == "no-cache"
+    again = client.get("/main.js", headers={"If-None-Match": first.headers["ETag"]})
+    assert again.status_code == 304

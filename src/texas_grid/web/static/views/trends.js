@@ -17,12 +17,12 @@ const clock = (hour) => `${String(hour).padStart(2, "0")}:00`;
 export async function render({ get }) {
   const { trend_year: years, ramp_year: ramps, summer_profile: profile, zone_year: zones } = await get("trends");
   const sections = [
-    years.length ? growth(years) : null,
-    ramps.length ? netLoad(ramps, profile) : null,
+    new Set(years.map(({ year }) => year)).size > 1 ? growth(years) : null,
+    ramps.length > 1 ? netLoad(ramps, profile) : null,
     zones.length ? byZone(zones) : null,
   ].filter(Boolean);
   return sections.length ? sections
-    : [h("p", { class: "state" }, "Trends need at least one complete year of data. Fetch more with 'texas-grid run --since 2024'.")];
+    : [h("p", { class: "state" }, "Trends compare years, and there are not two complete ones yet. 'texas-grid run' fetches all years.")];
 }
 
 function growth(rows) {
