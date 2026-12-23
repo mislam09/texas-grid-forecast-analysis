@@ -251,32 +251,45 @@ def _cutoffs(connection: duckdb.DuckDBPyConnection, scope: Scope) -> list[str]:
 def _growth(connection: duckdb.DuckDBPyConnection) -> list[str]:
     rows = connection.execute(
         """
-        SELECT outcome, arg_min(year, year), arg_min(normal_mw, year), max(year),
-               arg_max(normal_mw, year), arg_max(normal_low, year), arg_max(normal_high, year)
-        FROM trend_year GROUP BY outcome ORDER BY outcome
+        WITH counted AS (FROM trend_year WHERE charging_counted),
+        bounds AS (SELECT min(year) AS first_year, max(year) AS last_year FROM counted)
+        SELECT b.first_year, b.last_year, o.measure, o.normal_mw, n.normal_mw, n.normal_low,
+               n.normal_high, w.normal_mw
+        FROM bounds AS b JOIN counted AS o ON o.year = b.first_year
+        JOIN counted AS n ON n.year = b.last_year AND n.measure = o.measure
+        LEFT JOIN trend_year AS w
+            ON w.year = b.last_year AND w.measure = o.measure AND NOT w.charging_counted
+        ORDER BY list_position(['low', 'mean', 'peak'], o.measure)
         """
     ).fetchall()
-    if not rows or rows[0][1] == rows[0][3]:
+    if not rows or rows[0][0] == rows[0][1]:
         return []
     labels = {
-        "demand_low": "Lowest hour of the day",
-        "demand_mean": "Daily mean",
-        "demand_peak": "Highest hour of the day",
+        "low": "Lowest hour of the day",
+        "mean": "Daily mean",
+        "peak": "Highest hour of the day",
     }
-    start, end = rows[0][1], rows[0][3]
+    start, end = rows[0][:2]
     body = [
         [
-            labels[outcome],
+            labels[measure],
             f"{old:,.0f} MW",
             f"{new:,.0f} MW ({low:,.0f} to {high:,.0f})",
             f"{new / old - 1:+.0%}",
+            f"{without:,.0f} MW" if without else "",
+            f"{without / old - 1:+.0%}" if without else "",
         ]
-        for outcome, _, old, _, new, low, high in rows
+        for _, _, measure, old, new, low, high, without in rows
     ]
     return [
         "## Growth at constant weather",
         "",
-        *_table(["Demand", str(start), str(end), "Change"], body),
+        "Battery charging counts as demand in every year. The last two columns leave it out in"
+        f" {end}, when EIA gives it separately.",
+        "",
+        *_table(
+            ["Demand", str(start), str(end), "Change", f"{end} without charging", "Change"], body
+        ),
     ]
 
 
@@ -289,10 +302,18 @@ def _zones(connection: duckdb.DuckDBPyConnection) -> list[str]:
     ).fetchall()
     if not rows or rows[0][1] == rows[0][3]:
         return []
+    (changed,) = single_row(
+        connection,
+        """
+        SELECT max(last_day) + 1 FROM series_break
+        WHERE is_charging AND last_day < (SELECT last_day FROM publication)
+        """,
+    )
     return [
         "## Mean demand by weather zone",
         "",
-        "Over the part of the year that every year has. Not adjusted for weather.",
+        "Over the part of the year that every year has. Not adjusted for weather."
+        + (f" From {changed:%-d %B %Y} the zones leave battery charging out." if changed else ""),
         "",
         *_table(
             ["Zone", str(rows[0][1]), str(rows[0][3]), "Change"],
@@ -305,24 +326,59 @@ def _zones(connection: duckdb.DuckDBPyConnection) -> list[str]:
 
 
 def _ramps(connection: duckdb.DuckDBPyConnection) -> list[str]:
-    rows = connection.execute("SELECT * EXCLUDE (days, net_ramp_max) FROM ramp_year").fetchall()
+    rows = connection.execute(
+        """
+        SELECT c.year, c.demand_ramp_median, c.net_ramp_median, c.net_ramp_p95, c.evening_share,
+               w.demand_ramp_median, w.net_ramp_median, w.evening_share
+        FROM ramp_year AS c
+        LEFT JOIN ramp_year AS w ON w.year = c.year AND NOT w.charging_counted
+        WHERE c.charging_counted ORDER BY c.year
+        """
+    ).fetchall()
     if not rows:
         return []
+
+    def megawatts(value: float | None) -> str:
+        return "" if value is None else f"{value:,.0f} MW"
+
+    def share(value: float | None) -> str:
+        return "" if value is None else f"{value:.0%}"
+
     return [
         "## Largest three-hour rise of the day",
+        "",
+        "Net load is demand minus wind and solar. Medians over the days of a year. The last three"
+        " columns leave battery charging out of demand, for the years in which EIA gives it.",
         "",
         *_table(
             [
                 "Year",
-                "Demand, median",
-                "Demand, 95th pct",
-                "Net load, median",
+                "Demand",
+                "Net load",
                 "Net load, 95th pct",
-                "Net load rise ends 17:00-22:00",
+                "Net load rise ends 18:00-22:00",
+                "Demand, no charging",
+                "Net load, no charging",
+                "Ends 18:00-22:00",
             ],
             [
-                [str(year), *(f"{value:,.0f} MW" for value in ramps), f"{evening:.0%}"]
-                for year, *ramps, evening in rows
+                [
+                    str(year),
+                    *map(megawatts, (demand, net, net_p95)),
+                    share(evening),
+                    *map(megawatts, (demand_without, net_without)),
+                    share(evening_without),
+                ]
+                for (
+                    year,
+                    demand,
+                    net,
+                    net_p95,
+                    evening,
+                    demand_without,
+                    net_without,
+                    evening_without,
+                ) in rows
             ],
         ),
     ]

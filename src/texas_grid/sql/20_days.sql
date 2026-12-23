@@ -47,11 +47,17 @@ JOIN LATERAL (
 WHERE w.coverage > 0.8
 ORDER BY w.day;
 
+-- Demand includes battery charging, because only that definition holds in all years. Where EIA reports
+-- charging, the same figures are given without it.
 CREATE OR REPLACE TABLE day_fact AS
 SELECT operating_day, any_value(year) AS year, any_value(month) AS month,
        any_value(season) AS season, any_value(day_type) AS day_type, any_value(holiday) AS holiday,
-       count(*)::INTEGER AS hours, count(demand_total)::INTEGER AS demand_hours,
-       avg(demand_total) AS demand_mean, max(demand_total) AS demand_peak, min(demand_total) AS demand_low,
+       count(*)::INTEGER AS hours, count(demand_with_charging)::INTEGER AS demand_hours,
+       avg(demand_with_charging) AS demand_mean, max(demand_with_charging) AS demand_peak,
+       min(demand_with_charging) AS demand_low,
+       avg(demand_total) FILTER (charging IS NOT NULL) AS mean_without_charging,
+       max(demand_total) FILTER (charging IS NOT NULL) AS peak_without_charging,
+       min(demand_total) FILTER (charging IS NOT NULL) AS low_without_charging,
        bool_or(curtailed) AS curtailed,
        any_value(w.tmean) AS tmean, any_value(w.tmax) AS tmax, any_value(w.tmin) AS tmin,
        any_value(w.departure) AS departure

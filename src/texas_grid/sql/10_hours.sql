@@ -13,6 +13,10 @@
 -- 2025 charging is known only net of what other batteries discharge in the same hour, so it is
 -- slightly too low.
 
+CREATE OR REPLACE MACRO kind_of_day(day, holiday) AS
+    CASE WHEN holiday IS NOT NULL THEN 'holiday' WHEN isodow(day) = 6 THEN 'saturday'
+         WHEN isodow(day) = 7 THEN 'sunday' ELSE 'weekday' END;
+
 CREATE OR REPLACE TABLE hour_fact AS
 WITH wide AS (
     SELECT ts,
@@ -66,10 +70,7 @@ SELECT c.utc_end, c.local_end, c.operating_day, c.clock_hour, c.fold,
             WHEN month(c.operating_day) IN (3, 4, 5) THEN 'spring'
             WHEN month(c.operating_day) IN (6, 7, 8, 9) THEN 'summer'
             ELSE 'autumn' END AS season,
-       CASE WHEN h.name IS NOT NULL THEN 'holiday'
-            WHEN isodow(c.operating_day) = 6 THEN 'saturday'
-            WHEN isodow(c.operating_day) = 7 THEN 'sunday'
-            ELSE 'weekday' END AS day_type,
+       kind_of_day(c.operating_day, h.name) AS day_type,
        h.name AS holiday,
        w.demand_total, w.demand_zones, w.forecast, w.net_generation, w.interchange,
        w.demand_imputed, w.generation_by_fuel, w.solar, w.wind,

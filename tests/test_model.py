@@ -177,11 +177,14 @@ def test_charging_is_added_back_from_either_form_and_never_guessed(warehouse):
     ).fetchall() == [(0, True)]
 
 
-def test_single_bad_day_is_not_a_change_of_definition(warehouse):
-    warehouse.execute(
-        """UPDATE observation SET value = value + 2000 WHERE series = 'zone_COAS'
-        AND ts BETWEEN '2024-10-10 06:00' AND '2024-10-11 05:00'"""
-    )
+def test_single_bad_days_neither_start_a_break_nor_bring_it_forward(warehouse):
+    """They are a week apart, close enough to be joined to each other and to the real break."""
+    for day in ("2024-10-03", "2024-10-10", "2024-10-17"):
+        warehouse.execute(
+            """UPDATE observation SET value = value + 2000 WHERE series = 'zone_COAS'
+            AND ts > ?::TIMESTAMP + INTERVAL 5 HOUR AND ts <= ?::TIMESTAMP + INTERVAL 29 HOUR""",
+            [day, day],
+        )
     model.build(warehouse)
     assert warehouse.execute("SELECT min(operating_day) FROM series_break_day").fetchall() == [
         (date(2024, 10, 23),)

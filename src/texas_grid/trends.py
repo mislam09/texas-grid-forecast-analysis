@@ -4,6 +4,9 @@ A hot summer raises demand without any growth. For each year a regression relate
 heating and cooling degrees, the previous day's degrees, and the kind of day. Each year's fitted
 curve is then applied to the same reference weather, all days since 2016, so years differ only in
 how the state uses electricity. Residuals show days that temperature does not explain.
+
+The reference comes from the weather files alone. They always cover all years, so the result for a
+year does not depend on which years of demand have been downloaded.
 """
 
 import duckdb
@@ -24,7 +27,15 @@ MINIMUM_DAYS = 330
 REFERENCE_FROM = 2016
 REPLICATES = 300
 HUBER_LIMIT = 1.5
-OUTCOMES = ("demand_mean", "demand_low", "demand_peak")
+OUTCOMES = {
+    "demand_mean": ("mean", True),
+    "demand_low": ("low", True),
+    "demand_peak": ("peak", True),
+    "mean_without_charging": ("mean", False),
+    "low_without_charging": ("low", False),
+    "peak_without_charging": ("peak", False),
+}
+"""Columns of day_fact: which value of the day, and whether battery charging counts as demand."""
 
 SLOPE_AT_C = 12.0
 """Temperature response is reported this far beyond the base: a mean of 30 °C or 4 °C."""
@@ -82,11 +93,38 @@ def fit_robust(features: Floats, outcome: Floats, iterations: int = 20) -> tuple
     return coefficients, weights
 
 
+def _columns(
+    connection: duckdb.DuckDBPyConnection, query: str, parameters: object = None
+) -> dict[str, np.ndarray]:
+    """Query result by column, with NaN for a missing number."""
+    result = connection.execute(query, parameters).fetchnumpy()
+    return {
+        name: np.ma.filled(values, np.nan) if np.ma.is_masked(values) else np.asarray(values)
+        for name, values in result.items()
+    }
+
+
+def _reference_weather(connection: duckdb.DuckDBPyConnection) -> Floats:
+    """Mean features of all days since `REFERENCE_FROM`, at the middle of the year."""
+    columns = _columns(
+        connection,
+        """
+        SELECT tmean, lag(tmean) OVER (ORDER BY day) AS tmean_before,
+               kind_of_day(day, h.name) AS day_type, 0.5 AS year_position
+        FROM weather_day LEFT JOIN holiday AS h USING (day)
+        WHERE year(day) >= ? QUALIFY tmean_before IS NOT NULL
+        """,
+        [REFERENCE_FROM],
+    )
+    return _features(columns).mean(axis=0)
+
+
 def build(connection: duckdb.DuckDBPyConnection) -> tuple[int, int]:
     """Returns the number of years fitted and of days that temperature does not explain."""
-    columns = connection.execute(
-        """
-        SELECT operating_day, year, day_type, demand_mean, demand_low, demand_peak, tmean,
+    columns = _columns(
+        connection,
+        f"""
+        SELECT operating_day, year, day_type, {", ".join(OUTCOMES)}, tmean,
                lag(tmean) OVER days AS tmean_before,
                (dayofyear(operating_day) - 0.5) / 366 AS year_position
         FROM day_fact
@@ -94,56 +132,49 @@ def build(connection: duckdb.DuckDBPyConnection) -> tuple[int, int]:
         WINDOW days AS (ORDER BY operating_day)
         QUALIFY tmean_before IS NOT NULL
         ORDER BY operating_day
-        """
-    ).fetchnumpy()
-    columns = {name: np.asarray(values) for name, values in columns.items()}
-    features = _features(columns) if len(columns["year"]) else np.empty((0, 11))
-    years = [
-        int(year)
-        for year, days in zip(*np.unique(columns["year"], return_counts=True), strict=True)
-        if days >= MINIMUM_DAYS
-    ]
-    reference = features[columns["year"] >= REFERENCE_FROM].mean(axis=0) if years else None
-    if reference is not None:
-        reference[-1] = 0  # mid-year level in every year
-
-    trend_rows = []
+        """,
+    )
+    reference = _reference_weather(connection) if len(columns["year"]) else np.empty(0)
+    trend_rows: list[tuple[object, ...]] = []
     day_rows: list[tuple[object, float]] = []
-    for year in years:
-        mask = columns["year"] == year
-        own = features[mask]
-        draws = block_weights(len(own), replicates=REPLICATES)
-        for outcome in OUTCOMES:
-            actual = columns[outcome][mask].astype(np.float64)
-            coefficients, weights = fit_robust(own, actual)
-            resampled = np.array([_solve(own, actual, weights * draw) for draw in draws])
-            levels = resampled @ reference
-            low, high = np.quantile(levels, [0.025, 0.975])
-            residuals = actual - own @ coefficients
-            explained = 1 - residuals.var() / actual.var()
-            trend_rows.append(
-                (
-                    year,
-                    outcome,
-                    len(own),
-                    float(actual.mean()),
-                    float(coefficients @ reference),
-                    float(low),
-                    float(high),
-                    _slope(coefficients, 1, 2, SLOPE_AT_C),
-                    _slope(coefficients, 3, 4, SLOPE_AT_C),
-                    float(coefficients[0]),
-                    float(explained),
-                )
-            )
+    for year in np.unique(columns["year"]):
+        for outcome, (measure, charging_counted) in OUTCOMES.items():
+            mask = (columns["year"] == year) & ~np.isnan(columns[outcome].astype(np.float64))
+            if mask.sum() < MINIMUM_DAYS:
+                continue
+            own = {name: values[mask] for name, values in columns.items()}
+            row, expected = _fit_year(_features(own), own[outcome].astype(np.float64), reference)
+            trend_rows.append((int(year), measure, charging_counted, *row))
             if outcome == "demand_mean":
-                day_rows.extend(
-                    zip(columns["operating_day"][mask], (own @ coefficients).tolist(), strict=True)
-                )
+                day_rows.extend(zip(own["operating_day"], expected.tolist(), strict=True))
     with transaction(connection):
         _store(connection, trend_rows, day_rows)
         run_sql(connection, "60_trends.sql", score=UNEXPLAINED_SCORE, cutoff_hour=CUTOFF_HOUR)
-    return len(years), single_row(connection, "SELECT count(*) FROM unexplained_day")[0]
+    years = len({row[0] for row in trend_rows})
+    return years, single_row(connection, "SELECT count(*) FROM unexplained_day")[0]
+
+
+def _fit_year(
+    features: Floats, actual: Floats, reference: Floats
+) -> tuple[tuple[object, ...], Floats]:
+    """One row of trend_year from `days` on, and the demand the fit expects on each day."""
+    coefficients, weights = fit_robust(features, actual)
+    draws = block_weights(len(features), replicates=REPLICATES)
+    resampled = np.array([_solve(features, actual, weights * draw) for draw in draws])
+    low, high = np.quantile(resampled @ reference, [0.025, 0.975])
+    expected = features @ coefficients
+    row = (
+        len(features),
+        float(actual.mean()),
+        float(coefficients @ reference),
+        float(low),
+        float(high),
+        _slope(coefficients, 1, 2, SLOPE_AT_C),
+        _slope(coefficients, 3, 4, SLOPE_AT_C),
+        float(coefficients[0]),
+        float(1 - (actual - expected).var() / actual.var()),
+    )
+    return row, expected
 
 
 def _slope(coefficients: Floats, linear: int, quadratic: int, degrees: float) -> float:
@@ -159,14 +190,14 @@ def _store(
     connection.execute(
         """
         CREATE OR REPLACE TABLE trend_year (
-            year INTEGER, outcome VARCHAR, days INTEGER, observed_mw DOUBLE,
-            normal_mw DOUBLE, normal_low DOUBLE, normal_high DOUBLE,
+            year INTEGER, measure VARCHAR, charging_counted BOOLEAN, days INTEGER,
+            observed_mw DOUBLE, normal_mw DOUBLE, normal_low DOUBLE, normal_high DOUBLE,
             cooling_mw_per_c DOUBLE, heating_mw_per_c DOUBLE, base_mw DOUBLE, explained DOUBLE
         )
         """
     )
     if trend_rows:
-        connection.executemany(f"INSERT INTO trend_year VALUES ({', '.join('?' * 11)})", trend_rows)
+        connection.executemany(f"INSERT INTO trend_year VALUES ({', '.join('?' * 12)})", trend_rows)
     expected = pa.table(
         {
             "operating_day": pa.array(

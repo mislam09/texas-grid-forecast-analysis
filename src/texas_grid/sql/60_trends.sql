@@ -22,47 +22,54 @@ WHERE abs(score) >= $score
 GROUP BY ALL
 ORDER BY operating_day;
 
--- Net load is what is left for dispatchable plants and batteries: demand minus solar and wind.
--- Ramps are over three hours, the largest of each day.
+-- Net load is demand minus solar and wind: what other plants and discharging batteries have to supply.
+-- Ramps are over three hours, the largest of each day. With charging counted as demand the years are
+-- alike. Without it a ramp is steeper, because charging fills the midday low; EIA has the figures for
+-- that only since October 2024.
 CREATE OR REPLACE TABLE ramp_year AS
 WITH hours AS (
-    SELECT year, operating_day, clock_hour, utc_end, demand_total AS demand,
-           demand_total - solar - wind AS net_load, solar
-    FROM hour_fact WHERE solar IS NOT NULL AND wind IS NOT NULL AND demand_total IS NOT NULL
+    SELECT true AS charging_counted, year, operating_day, clock_hour, utc_end, solar + wind AS renewable,
+           demand_with_charging AS demand
+    FROM hour_fact
+    UNION ALL
+    SELECT false, year, operating_day, clock_hour, utc_end, solar + wind, demand_total
+    FROM hour_fact WHERE charging IS NOT NULL
 ),
 ramps AS (
     SELECT *, demand - lag(demand, 3) OVER hourly AS demand_ramp,
-           net_load - lag(net_load, 3) OVER hourly AS net_ramp,
+           demand - renewable - lag(demand - renewable, 3) OVER hourly AS net_ramp,
            utc_end - lag(utc_end, 3) OVER hourly AS span
-    FROM hours WINDOW hourly AS (ORDER BY utc_end)
+    FROM hours WHERE renewable IS NOT NULL AND demand IS NOT NULL
+    WINDOW hourly AS (PARTITION BY charging_counted ORDER BY utc_end)
 ),
 daily AS (
-    SELECT year, operating_day, max(demand_ramp) AS demand_ramp, max(net_ramp) AS net_ramp,
-           arg_max(clock_hour, net_ramp ORDER BY utc_end) AS net_ramp_ends,
-           arg_max(clock_hour, net_load ORDER BY utc_end) AS net_peak_hour
+    SELECT charging_counted, year, operating_day, max(demand_ramp) AS demand_ramp,
+           max(net_ramp) AS net_ramp, arg_max(clock_hour, net_ramp ORDER BY utc_end) AS last_hour
     FROM ramps WHERE span = INTERVAL 3 HOUR
     GROUP BY ALL HAVING count(*) >= 20
 )
-SELECT year, count(*)::INTEGER AS days,
+SELECT charging_counted, year, count(*)::INTEGER AS days,
        median(demand_ramp) AS demand_ramp_median, quantile_cont(demand_ramp, 0.95) AS demand_ramp_p95,
        median(net_ramp) AS net_ramp_median, quantile_cont(net_ramp, 0.95) AS net_ramp_p95,
        max(net_ramp) AS net_ramp_max,
-       avg((net_ramp_ends BETWEEN 17 AND 21)::INTEGER) AS evening_share
-FROM daily GROUP BY year HAVING count(*) >= 330
-ORDER BY year;
+       -- `last_hour` is named by its start, so these rises end between 18:00 and 22:00.
+       avg((last_hour BETWEEN 17 AND 21)::INTEGER) AS evening_share
+FROM daily GROUP BY charging_counted, year HAVING count(*) >= 330
+ORDER BY charging_counted DESC, year;
 
 -- Average day in summer, June to September, by year.
 CREATE OR REPLACE TABLE summer_profile AS
-SELECT year, clock_hour, avg(demand_total) AS demand, avg(solar) AS solar,
-       avg(demand_total - solar - wind) AS net_load
+SELECT year, clock_hour, avg(demand_with_charging) AS demand, avg(solar) AS solar,
+       avg(demand_with_charging - solar - wind) AS net_load
 FROM hour_fact
-WHERE season = 'summer' AND solar IS NOT NULL AND wind IS NOT NULL AND demand_total IS NOT NULL
+WHERE season = 'summer' AND solar IS NOT NULL AND wind IS NOT NULL AND demand_with_charging IS NOT NULL
 GROUP BY year, clock_hour
 HAVING count(*) >= 110
 ORDER BY year, clock_hour;
 
 -- Mean demand by weather zone over the part of the year that every year has. A year that has only
 -- begun does not count; otherwise every January would shorten the comparison to a few days.
+-- The zones leave battery charging out since 15 December 2025, and EIA does not give it by zone.
 CREATE OR REPLACE TABLE zone_year AS
 WITH daily AS (
     SELECT (ts - INTERVAL 1 HOUR) AT TIME ZONE 'UTC' AT TIME ZONE 'America/Chicago' AS local_start,
