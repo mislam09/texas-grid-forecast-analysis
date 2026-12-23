@@ -25,13 +25,14 @@ measured AS (
     SELECT CASE WHEN g.direction > 0 THEN 'high' ELSE 'low' END AS direction,
            g.first_hour, g.last_hour, g.unusual_hours,
            min(x.operating_day) AS first_day, max(x.operating_day) AS last_day,
-           sum(x.demand - x.expected) / 1000 AS deviation_gwh,
-           100 * (sum(x.demand) / sum(x.expected) - 1) AS deviation_percent,
+           sum(x.demand - x.expected ORDER BY x.utc_end) / 1000 AS deviation_gwh,
+           100 * (sum(x.demand) / sum(x.expected ORDER BY x.utc_end) - 1) AS deviation_percent,
            arg_max(x.demand - x.expected, abs(x.demand - x.expected)) AS largest_mw,
            max(abs(x.score)) AS peak_score,
            avg(x.forecast - x.demand) AS forecast_error_mw,
            -- 100% means the day-ahead forecast had the whole deviation, 0% none of it.
-           100 * sum(x.forecast - x.expected) / sum(x.demand - x.expected) AS anticipated_percent
+           100 * sum(x.forecast - x.expected ORDER BY x.utc_end)
+               / sum(x.demand - x.expected ORDER BY x.utc_end) AS anticipated_percent
     FROM grouped AS g
     JOIN hour_expectation AS x ON x.utc_end BETWEEN g.first_hour AND g.last_hour
     GROUP BY g.direction, g.first_hour, g.last_hour, g.unusual_hours
@@ -42,7 +43,8 @@ ORDER BY event_id;
 
 CREATE OR REPLACE TABLE event_candidate AS
 WITH temperature AS (
-    SELECT e.event_id, e.direction, avg(w.tmean) AS tmean, avg(w.departure) AS departure
+    SELECT e.event_id, e.direction, avg(w.tmean ORDER BY w.day) AS tmean,
+           avg(w.departure ORDER BY w.day) AS departure
     FROM anomaly_event AS e JOIN weather_day AS w ON w.day BETWEEN e.first_day AND e.last_day
     GROUP BY ALL
 )

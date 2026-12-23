@@ -26,10 +26,12 @@ WITH daily AS (
     GROUP BY ALL
 ),
 weighted AS (
-    SELECT day, sum(weight) AS coverage,
-           sum(weight * tmax) / sum(weight) AS tmax,
-           sum(weight * tmin) / sum(weight) AS tmin,
-           sum(weight * (tmax + tmin) / 2) / sum(weight) AS tmean
+    -- Fractions are added in a fixed order. In the order threads happen to finish, the last digits
+    -- would differ from one build to the next.
+    SELECT day, sum(weight ORDER BY station) AS coverage,
+           sum(weight * tmax ORDER BY station) / coverage AS tmax,
+           sum(weight * tmin ORDER BY station) / coverage AS tmin,
+           sum(weight * (tmax + tmin) / 2 ORDER BY station) / coverage AS tmean
     FROM daily JOIN station_weight USING (station)
     WHERE tmax IS NOT NULL AND tmin IS NOT NULL
     GROUP BY day
@@ -50,8 +52,8 @@ SELECT operating_day, any_value(year) AS year, any_value(month) AS month,
        any_value(season) AS season, any_value(day_type) AS day_type, any_value(holiday) AS holiday,
        count(*)::INTEGER AS hours, count(demand_total)::INTEGER AS demand_hours,
        avg(demand_total) AS demand_mean, max(demand_total) AS demand_peak, min(demand_total) AS demand_low,
-       arg_max(clock_hour, demand_total) AS peak_hour,
-       max(forecast) AS forecast_peak, arg_max(clock_hour, forecast) AS forecast_peak_hour,
+       arg_max(clock_hour, demand_total ORDER BY utc_end) AS peak_hour,
+       max(forecast) AS forecast_peak, arg_max(clock_hour, forecast ORDER BY utc_end) AS forecast_peak_hour,
        bool_or(curtailed) AS curtailed,
        any_value(w.tmean) AS tmean, any_value(w.tmax) AS tmax, any_value(w.tmin) AS tmin,
        any_value(w.normal) AS tnormal, any_value(w.departure) AS departure
