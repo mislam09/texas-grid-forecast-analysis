@@ -157,4 +157,5 @@ details .scroll { max-height: 320px; overflow: auto; margin-top: 8px; }
 .facts dt { font-size: 12px; color: var(--ink-2); }
 .facts dd { margin: 0; font-size: 17px; font-weight: 600; }
 .candidates { margin: 0; padding-left: 18px; }
+.candidates a { color: var(--demand); }
 footer { padding-block: 18px 36px; color: var(--ink-2); font-size: 13px; border-top: 1px solid var(--rule); }
