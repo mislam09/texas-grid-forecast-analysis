@@ -1,6 +1,6 @@
 # Findings
 
-ERCOT, operating days 1 July 2015 to 21 December 2026. Ranges in brackets are 95% intervals from a block bootstrap over days.
+ERCOT, operating days 1 July 2015 to 21 December 2026. Ranges in brackets are 95% intervals from a block bootstrap over days. They are somewhat too narrow, most of all for single years; the README says by how much.
 
 ## Day-ahead forecast
 
@@ -123,18 +123,18 @@ Net load is demand minus wind and solar. Medians over the days of a year. The la
 
 ## Unusual demand
 
-63 events: 54 of high demand, 48 of them at least 4 °C colder than usual, and 9 of low demand. The largest by energy:
+62 events: 53 of high demand, 47 of them at least 4 °C colder than usual, and 9 of low demand. The largest by energy:
 
 | Days | Energy | Against usual | In the forecast | Candidate causes |
 | --- | ---: | ---: | ---: | ---: |
 | 2021-02-10 to 2021-02-15 | +2,340 GWh | +53% | 90% | temperature |
-| 2025-02-18 to 2025-02-22 | +1,951 GWh | +46% | 103% | temperature |
+| 2025-02-18 to 2025-02-22 | +1,945 GWh | +45% | 99% | temperature |
 | 2024-01-14 to 2024-01-17 | +1,929 GWh | +48% | 102% | temperature |
 | 2022-12-22 to 2022-12-26 | +1,647 GWh | +43% | 89% | temperature |
 | 2026-01-24 to 2026-01-27 | +1,431 GWh | +40% | 115% | temperature, winter storm |
-| 2023-01-30 to 2023-02-03 | +1,382 GWh | +35% | 97% | temperature |
-| 2025-01-19 to 2025-01-22 | +1,242 GWh | +35% | 105% | temperature |
-| 2017-12-31 to 2018-01-04 | +1,241 GWh | +36% | 99% | temperature |
+| 2023-01-30 to 2023-02-03 | +1,395 GWh | +35% | 98% | temperature |
+| 2017-12-31 to 2018-01-04 | +1,251 GWh | +36% | 99% | temperature |
+| 2025-01-19 to 2025-01-22 | +1,222 GWh | +34% | 102% | temperature |
 | 2022-02-23 to 2022-02-26 | +1,215 GWh | +34% | 84% | temperature |
 | 2017-01-05 to 2017-01-08 | +1,117 GWh | +44% | 84% | temperature |
 
@@ -162,6 +162,7 @@ Net load is demand minus wind and solar. Medians over the days of a year. The la
 | Change of definition | warn | 1 | 10,033 |
 | Energy balance | warn | 1 | 1 |
 | Not yet published | info | 1 | 24 |
+| Temperature | info | 1 | 360 |
 | Baseline cut-off | pass | 0 | 0 |
 | Clock changes | pass | 0 | 0 |
 | Files taken over | pass | 0 | 0 |
