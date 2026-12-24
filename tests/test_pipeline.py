@@ -199,6 +199,22 @@ def test_hours_that_are_only_new_are_not_revisions(paths, source):
     assert query(paths, "SELECT count(*) FROM revision") == [(0,)]
 
 
+def test_hours_that_were_listed_without_a_value_are_not_revisions(paths, source):
+    """EIA lists the newest day with its forecast before it has the measurements."""
+    whole = source.files[FILE]
+    lines = whole.decode().splitlines(keepends=True)
+    blank = [",".join([*(cells := line.split(","))[:6], "", *cells[7:]]) for line in lines[-24:]]
+    source.put(FILE, "".join([*lines[:-24], *blank]).encode(), "Mon, 30 Dec 2024 12:00:00 GMT")
+    run(paths, source)
+    listed = "FROM hour_fact WHERE demand_total IS NULL AND forecast IS NOT NULL"
+    ((before,),) = query(paths, f"SELECT count(*) {listed}")
+    source.put(FILE, whole, LATER)
+    run(paths, source, recheck=True)
+    ((after,),) = query(paths, f"SELECT count(*) {listed}")
+    assert before - after == 24
+    assert query(paths, "SELECT count(*) FROM revision") == [(0,)]
+
+
 def test_rebuild_and_fresh_start_give_the_same_tables(paths, source, tmp_path):
     run(paths, source)
     old, new = first_demand(source)

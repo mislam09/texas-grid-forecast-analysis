@@ -1,5 +1,6 @@
 -- Bring one partition from its current state to the state in `incoming`.
--- Runs inside a transaction. Hours that are simply new are not revisions.
+-- Runs inside a transaction. Hours that are simply new are not revisions, and neither is the first
+-- value of an hour that was listed blank before: EIA lists the newest day ahead of its measurements.
 
 INSERT INTO revision
 SELECT $partition, $sequence, $seen_at, series, ts, held.value, incoming.value,
@@ -8,7 +9,11 @@ SELECT $partition, $sequence, $seen_at, series, ts, held.value, incoming.value,
             ELSE 'corrected' END
 FROM (SELECT series, ts, value FROM observation WHERE partition = $partition) AS held
 LEFT JOIN incoming USING (series, ts)
-WHERE held.value IS DISTINCT FROM incoming.value;
+WHERE held.value IS DISTINCT FROM incoming.value
+  AND (held.value IS NOT NULL
+       OR EXISTS (SELECT 1 FROM revision AS gone
+                  WHERE gone.partition = $partition AND gone.series = held.series
+                    AND gone.ts = held.ts AND gone.kind = 'withdrawn'));
 
 -- A value that comes back after its row had gone is not new either.
 INSERT INTO revision
