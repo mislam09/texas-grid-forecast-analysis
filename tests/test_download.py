@@ -116,6 +116,16 @@ def test_one_failure_does_not_stop_the_others(store, source):
     assert set(results.values()) == {Outcome.CHANGED}
 
 
+def test_a_station_file_that_cannot_be_decoded_does_not_stop_the_others(store, source):
+    name = "USW00023023.csv"
+    source.put(name, source.files[name][:-1] + b"\xe9\n", LATER)
+    results = {x.partition.key: x for x in fetch_all(store, source.partitions(), backoff=0)}
+    failed = results.pop("weather/USW00023023")
+    assert (failed.outcome, failed.attempts) == (Outcome.FAILED, 1)
+    assert "cannot be read" in failed.error
+    assert {result.outcome for result in results.values()} == {Outcome.CHANGED}
+
+
 def test_old_files_are_left_alone_until_a_check_is_due(client, store, source):
     partition = next(item for item in source.partitions() if item.key == "balance/2018H1")
     get(client, store, partition)

@@ -97,6 +97,13 @@ def slice_eia(lines: Iterator[bytes]) -> bytes:
 
 def slice_weather(lines: Iterator[bytes]) -> bytes:
     """Keep daily extremes since the first EIA-930 day; stations report up to 100 columns."""
+    try:
+        return _daily_extremes(lines)
+    except (UnicodeDecodeError, csv.Error) as error:
+        raise DownloadError(f"the station file cannot be read: {error}") from error
+
+
+def _daily_extremes(lines: Iterator[bytes]) -> bytes:
     reader = csv.DictReader(line.decode() for line in lines)
     missing = set(_WEATHER_COLUMNS) - set(reader.fieldnames or ())
     if missing:
