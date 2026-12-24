@@ -28,7 +28,7 @@ uv run texas-grid run        # 45 files, half a minute to three minutes
 uv run texas-grid serve      # http://127.0.0.1:8000
 ```
 
-Run the same command again at any time to update. If nothing changed at the source, it stops after asking. After updating the program, run it once before `serve` or `report` (`--offline` is enough): both refuse results that another version wrote. `uv run texas-grid run --since 2024` fetches only recent years. Errors stay the same and growth figures hardly change. What counts as unusual demand and as a hot or cold day is then judged by the loaded years alone, so those results differ from a full run.
+Run the same command again at any time to update. If nothing changed at the source, it stops after asking. After updating the program, run it once before `serve` or `report` (`--offline` is enough): both refuse results that another version wrote. `uv run texas-grid run --since 2024` fetches only recent years. The first nine days or so of the first loaded year are then not scored, because the baselines need earlier data, so the figures of that year differ slightly. Those of later years stay the same, and growth figures hardly change. What counts as unusual demand and as a hot or cold day is then judged by the loaded years alone, so those results differ from a full run.
 
 | Command | Purpose |
 | --- | --- |
@@ -60,7 +60,7 @@ One process runs these steps in order. A step is skipped if neither its input no
 
 **Fetching.** Each file is requested with `If-Modified-Since`. EIA rewrites old files without changing them, so the content is compared by checksum too. Only the ERCOT lines are kept, byte for byte, one compressed file per version. A download that ends early is repeated. A version that arrives whole but lacks more than 72 values of a series that the one before had is refused: the earlier values stay in use, and the run ends as partial and says why. Closed half-years are checked again every 30 days.
 
-**Loading.** Column names changed in July 2018 and July 2024. Each layout is declared by name, and a file that fits none is refused while its earlier values stay in use. Rows with a wrong or repeated timestamp, and values that are not numbers or are out of range, go to a quarantine table with the reason. When a value changes, goes or comes back, the old one is kept as a revision. After a change to the program all stored files are parsed again, so an ordinary run gives the same tables as a rebuild. If a stored version of a file is damaged at that point, the values and revisions already loaded for this file stay in use, and the run ends as partial and names it.
+**Loading.** Column names changed in July 2018 and July 2024. Each layout is declared by name, and a file that fits none is refused while its earlier values stay in use. Rows with a wrong or repeated timestamp, and values that are not numbers or are out of range, go to a quarantine table with the reason. When a value changes, goes or comes back, the old one is kept as a revision. The first value of an hour that EIA had listed blank is not one. After a change to the program all stored files are parsed again, so an ordinary run gives the same tables as a rebuild. If a stored version of a file is damaged at that point, the values and revisions already loaded for this file stay in use, and the run ends as partial and names it.
 
 **Time.** The key is the hour ending in UTC. Local dates and hours are derived from it, so the days of 23 and 25 hours need no special cases. EIA's own local labels are used only as a cross-check.
 
@@ -90,6 +90,7 @@ The analysis is SQL, in [`src/texas_grid/sql`](src/texas_grid/sql). Python does 
 - Temperature comes from five airports, weighted by the demand they stood for in 2020. It says nothing about humidity, wind or cloud.
 - NOAA publishes temperatures later than EIA publishes demand, by 15 days on 23 December 2026. Until then a recent event is shown with the remark that its temperature is not available.
 - Unusual demand is judged by nearby days that count the same load. Next to 15 December 2025 there are too few for the weekends, so 13, 14, 20 and 21 December 2025 have no usual level.
+- What is usual is judged by days up to five weeks before and after. Events that ended in the last five weeks are marked as "may still change": with past data cut off at 128 dates, 14 of 34 events from the last two weeks before a cut were gone once later days were known.
 - Possible causes come from temperature, holidays, data problems and a short list of [known events](src/texas_grid/reference/known_events.csv) with sources. The list is not complete.
 - Growth by zone is not adjusted for weather, and EIA does not give battery charging by zone.
 - The limit of 72 values for a file that is too short is a judgement. No real revision by EIA has been seen since this project began on 23 December 2026.
