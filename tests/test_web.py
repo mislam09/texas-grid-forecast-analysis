@@ -132,6 +132,34 @@ def test_quality_for_a_period_counts_only_that_period(client):
     }
 
 
+def test_hours_not_yet_published_are_reported_in_a_period_that_ends_on_the_last_day(built):
+    with duckdb.connect(str(built.published)) as connection:
+        ((last,),) = connection.execute("SELECT last_day::VARCHAR FROM publication").fetchall()
+        connection.execute("DELETE FROM quality_finding WHERE check_id = 'pending'")
+        connection.execute(
+            """
+            INSERT INTO quality_finding BY NAME
+            SELECT * EXCLUDE (latest) REPLACE ('pending' AS check_id, 'info' AS severity,
+                              latest + INTERVAL 1 HOUR AS first_hour,
+                              latest + INTERVAL 24 HOUR AS last_hour, 24 AS hours)
+            FROM (FROM quality_finding LIMIT 1),
+                 (SELECT max(utc_end) AS latest FROM hour_fact WHERE operating_day = ?)
+            """,
+            [last],
+        )
+
+    def pending(**period: str) -> tuple[int, int, int]:
+        with TestClient(create_app(built)) as client:
+            answer = client.get("/api/quality", params=period).json()
+        (check,) = (row for row in answer["checks"] if row["check_id"] == "pending")
+        listed = sum(row["check_id"] == "pending" for row in answer["findings"])
+        return check["findings"], check["hours"], listed
+
+    assert pending() == (1, 24, 1)
+    assert pending(**{"from": "2021-02-01", "to": last}) == (1, 24, 1)
+    assert pending(**FEBRUARY) == (0, 0, 0)
+
+
 def test_refused_file_is_shown_with_its_reason_until_a_later_version_is_loaded(client, built):
     assert client.get("/api/quality").json()["files"] == []
 

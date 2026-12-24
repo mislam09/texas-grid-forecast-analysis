@@ -230,15 +230,19 @@ def _add_exploration_routes(app: FastAPI) -> None:
     def quality(database: Database, period: Annotated[Period, Depends()]) -> dict[str, list[Row]]:
         """Results for the period. Checks on the pipeline itself have no period."""
         overlap = "operating_day BETWEEN $first AND $last"
+        # Hours that are not yet published come after the last day that a period can be chosen for.
+        bounds = f"""
+            SELECT min(utc_end) AS first_hour,
+                   CASE WHEN $last >= (SELECT last_day FROM publication) THEN 'infinity'::TIMESTAMP
+                        ELSE max(utc_end) END AS last_hour
+            FROM hour_fact WHERE {overlap}
+        """
         with database.connection() as connection:
             return {
                 "checks": rows(
                     connection,
                     f"""
-                    WITH bounds AS (
-                        SELECT min(utc_end) AS first_hour, max(utc_end) AS last_hour
-                        FROM hour_fact WHERE {overlap}
-                    ),
+                    WITH bounds AS ({bounds}),
                     inside AS (
                         SELECT check_id, count(*)::INTEGER AS findings,
                                CASE WHEN bool_or(severity = 'fail') THEN 'fail'
@@ -270,9 +274,7 @@ def _add_exploration_routes(app: FastAPI) -> None:
                 "findings": rows(
                     connection,
                     f"""
-                    SELECT f.* FROM quality_finding AS f, (
-                        SELECT min(utc_end) AS first_hour, max(utc_end) AS last_hour
-                        FROM hour_fact WHERE {overlap}) AS b
+                    SELECT f.* FROM quality_finding AS f, ({bounds}) AS b
                     WHERE f.last_hour >= b.first_hour AND f.first_hour <= b.last_hour
                     ORDER BY list_position(['fail', 'warn', 'info'], severity), f.first_hour DESC
                     """,
