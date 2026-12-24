@@ -94,6 +94,24 @@ def test_level_of_a_year_does_not_depend_on_other_years_of_demand(invented, tmp_
     assert np.array(alone) == pytest.approx(np.array(invented.execute(level).fetchall()), rel=1e-3)
 
 
+def test_the_day_after_a_gap_in_demand_keeps_the_temperature_of_the_day_before(invented, tmp_path):
+    observations = invented.sql("FROM observation").to_arrow_table()
+    with warehouse.connect(tmp_path / "warehouse.duckdb") as connection:
+        connection.register("everything", observations)
+        connection.execute(
+            """INSERT INTO observation FROM everything
+            WHERE series <> 'demand' OR ts <> '2022-03-08 18:00'"""
+        )
+        model.build(connection)
+        days = trends.model_days(connection)
+        ((before,),) = connection.execute(
+            "SELECT tmean FROM weather_day WHERE day = '2022-03-08'"
+        ).fetchall()
+    known = dict(zip(days["operating_day"].astype("M8[D]"), days["tmean_before"], strict=True))
+    assert np.datetime64("2022-03-08") not in known
+    assert known[np.datetime64("2022-03-09")] == before
+
+
 def test_a_year_that_has_only_begun_does_not_hide_the_others(invented):
     rows = invented.execute("SELECT year, zone, mean_mw FROM zone_year ORDER BY year, zone")
     years, zones, means = zip(*rows.fetchall(), strict=True)

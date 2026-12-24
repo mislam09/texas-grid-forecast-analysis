@@ -119,21 +119,25 @@ def _reference_weather(connection: duckdb.DuckDBPyConnection) -> Floats:
     return _features(columns).mean(axis=0)
 
 
-def build(connection: duckdb.DuckDBPyConnection) -> tuple[int, int]:
-    """Returns the number of years fitted and of days that temperature does not explain."""
-    columns = _columns(
+def model_days(connection: duckdb.DuckDBPyConnection) -> dict[str, np.ndarray]:
+    """The days to fit. The day before counts with its temperature even if it is not one of them."""
+    return _columns(
         connection,
         f"""
-        SELECT operating_day, year, day_type, {", ".join(OUTCOMES)}, tmean,
-               lag(tmean) OVER days AS tmean_before,
-               (dayofyear(operating_day) - 0.5) / 366 AS year_position
-        FROM day_fact
-        WHERE demand_hours = hours AND NOT curtailed AND tmean IS NOT NULL
-        WINDOW days AS (ORDER BY operating_day)
-        QUALIFY tmean_before IS NOT NULL
-        ORDER BY operating_day
+        SELECT d.operating_day, d.year, d.day_type, {", ".join(f"d.{name}" for name in OUTCOMES)},
+               d.tmean, before.tmean AS tmean_before,
+               (dayofyear(d.operating_day) - 0.5) / 366 AS year_position
+        FROM day_fact AS d JOIN weather_day AS before ON before.day = d.operating_day - 1
+        WHERE d.demand_hours = d.hours AND NOT d.curtailed AND d.tmean IS NOT NULL
+          AND before.tmean IS NOT NULL
+        ORDER BY d.operating_day
         """,
     )
+
+
+def build(connection: duckdb.DuckDBPyConnection) -> tuple[int, int]:
+    """Returns the number of years fitted and of days that temperature does not explain."""
+    columns = model_days(connection)
     reference = _reference_weather(connection) if len(columns["year"]) else np.empty(0)
     trend_rows: list[tuple[object, ...]] = []
     day_rows: list[tuple[object, float]] = []

@@ -87,9 +87,9 @@ Battery charging counts as demand in every year. The last two columns leave it o
 
 | Demand | 2016 | 2026 | Change | 2026 without charging | Change |
 | --- | ---: | ---: | ---: | ---: | ---: |
-| Lowest hour of the day | 31,963 MW | 49,366 MW (49,047 to 49,653) | +54% | 48,681 MW | +52% |
-| Daily mean | 40,679 MW | 58,630 MW (58,353 to 58,933) | +44% | 57,477 MW | +41% |
-| Highest hour of the day | 48,901 MW | 67,335 MW (66,974 to 67,891) | +38% | 66,318 MW | +36% |
+| Lowest hour of the day | 31,960 MW | 49,366 MW (49,047 to 49,653) | +54% | 48,681 MW | +52% |
+| Daily mean | 40,676 MW | 58,630 MW (58,353 to 58,933) | +44% | 57,477 MW | +41% |
+| Highest hour of the day | 48,900 MW | 67,335 MW (66,974 to 67,891) | +38% | 66,318 MW | +36% |
 
 ## Mean demand by weather zone
 
