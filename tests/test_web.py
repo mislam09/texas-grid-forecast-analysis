@@ -5,9 +5,10 @@ from datetime import date
 
 import duckdb
 import pytest
+from conftest import as_written_by_0_1_0
 from fastapi.testclient import TestClient
 
-from texas_grid import publish
+from texas_grid import pipeline, publish
 from texas_grid.config import Paths
 from texas_grid.web.app import create_app
 
@@ -138,7 +139,7 @@ def test_refused_file_is_shown_with_its_reason_until_a_later_version_is_loaded(c
         with duckdb.connect(str(built.warehouse)) as connection:
             for statement in statements:
                 connection.execute(statement)
-            publish.publish(connection, built.published)
+            publish.publish(connection, built.published, pipeline.code_fingerprint())
         return client.get("/api/quality").json()["files"]
 
     refused = publish_with("INSERT INTO drift VALUES ('balance/2024H2', 2, 'blocked', 'too short')")
@@ -157,11 +158,32 @@ def test_before_the_first_run_the_reader_is_told_what_to_do(tmp_path):
         assert client.get("/").status_code == 200
 
 
+@pytest.mark.parametrize("path", READS)
+def test_results_of_an_earlier_version_are_not_shown(built, path):
+    current = built.published.read_bytes()
+    as_written_by_0_1_0(built)
+    with TestClient(create_app(built)) as client:
+        for _ in range(2):
+            response = client.get(f"/api/{path}")
+            assert response.status_code == 503
+            assert "texas-grid run --offline" in response.json()["detail"]
+        # A run while the application is open is enough.
+        built.published.with_name("new").write_bytes(current)
+        os.replace(built.published.with_name("new"), built.published)
+        assert client.get(f"/api/{path}").status_code == 200
+
+
+def test_results_of_a_later_version_are_not_shown(built, monkeypatch):
+    monkeypatch.setattr(pipeline, "code_fingerprint", lambda: "the version that is running")
+    with TestClient(create_app(built)) as client:
+        assert client.get("/api/events").status_code == 503
+
+
 def test_new_results_appear_without_a_restart(client, built):
     before = client.get("/api/meta").json()
     with duckdb.connect(str(built.warehouse)) as connection:
         connection.execute("DELETE FROM hour_fact WHERE operating_day > '2024-10-31'")
-        publish.publish(connection, built.published)
+        publish.publish(connection, built.published, pipeline.code_fingerprint())
     after = client.get("/api/meta").json()
     assert (before["last_day"], after["last_day"]) == ("2024-11-10", "2024-10-31")
 
@@ -195,7 +217,7 @@ def test_failed_publish_leaves_the_old_results_and_no_debris(built, monkeypatch)
         duckdb.connect(str(built.warehouse)) as connection,
         pytest.raises(duckdb.CatalogException),
     ):
-        publish.publish(connection, built.published)
+        publish.publish(connection, built.published, pipeline.code_fingerprint())
     assert built.published.read_bytes() == before
     assert not [path for path in built.root.iterdir() if path.name.endswith(".new")]
 

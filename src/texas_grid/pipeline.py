@@ -190,7 +190,9 @@ STEPS = (
     ),
     Step(
         "publish",
-        lambda context: publish.publish(context.connection, context.paths.published),
+        lambda context: publish.publish(
+            context.connection, context.paths.published, code_fingerprint()
+        ),
         ("quality", "anomalies", "trends"),
         lambda context: f"{_data_fingerprint(context)}:{context.paths.published.exists()}",
     ),

@@ -28,7 +28,7 @@ uv run texas-grid run        # 45 files, half a minute to three minutes
 uv run texas-grid serve      # http://127.0.0.1:8000
 ```
 
-Run the same command again at any time to update. If nothing changed at the source, it stops after asking. `uv run texas-grid run --since 2024` fetches only recent years. Errors stay the same and growth figures hardly change. What counts as unusual demand and as a hot or cold day is then judged by the loaded years alone, so those results differ from a full run.
+Run the same command again at any time to update. If nothing changed at the source, it stops after asking. After updating the program, run it once before `serve` or `report` (`--offline` is enough): both refuse results that another version wrote. `uv run texas-grid run --since 2024` fetches only recent years. Errors stay the same and growth figures hardly change. What counts as unusual demand and as a hot or cold day is then judged by the loaded years alone, so those results differ from a full run.
 
 | Command | Purpose |
 | --- | --- |

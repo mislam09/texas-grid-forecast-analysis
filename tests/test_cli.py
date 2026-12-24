@@ -1,6 +1,7 @@
 from datetime import date
 
 import pytest
+from conftest import as_written_by_0_1_0
 
 from texas_grid import cli, pipeline
 from texas_grid.sources import catalogue
@@ -39,6 +40,22 @@ def test_exit_codes_tell_a_scheduler_what_happened(tmp_path, local_source, monke
     target = tmp_path / "findings.md"
     assert call(paths, "report", "--output", str(target)) == 0
     assert target.read_text().startswith("# Findings")
+
+
+def test_report_asks_for_a_run_after_an_upgrade(tmp_path, local_source, monkeypatch, capsys):
+    paths = cli.Paths(tmp_path / "data")
+    target = tmp_path / "findings.md"
+    assert call(paths, "run") == 0
+    as_written_by_0_1_0(paths)
+    assert call(paths, "report", "--output", str(target)) == cli.EXIT_FAILED
+    assert "texas-grid run --offline" in capsys.readouterr().err
+    assert not target.exists()
+
+    monkeypatch.setattr(pipeline, "code_fingerprint", lambda: "after the upgrade")
+    assert call(paths, "run", "--offline") == 0
+    assert call(paths, "report", "--output", str(target)) == 0
+    monkeypatch.setattr(pipeline, "code_fingerprint", lambda: "after the next upgrade")
+    assert call(paths, "report") == cli.EXIT_FAILED
 
 
 @pytest.mark.parametrize("since", ["20244", "yesterday", "2024-13-01", "2999"])

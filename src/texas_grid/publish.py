@@ -40,8 +40,27 @@ class NothingToPublish(Exception):
     """No demand has been loaded, for example because EIA could not be reached on the first run."""
 
 
-def publish(connection: duckdb.DuckDBPyConnection, target: Path) -> str:
-    """Copy the tables to a new file beside `target`, then move it into place."""
+class OtherVersion(Exception):
+    """The results were written by another version of the program, so they may lack what this one
+    reads, or mean something else."""
+
+
+def require_version(connection: duckdb.DuckDBPyConnection, code: str) -> None:
+    """Raise OtherVersion unless the program identified by `code` wrote these results."""
+    result = connection.execute("SELECT * FROM publication")
+    names = [column[0] for column in result.description]
+    (row,) = result.fetchall()
+    # The first versions did not record it.
+    if dict(zip(names, row, strict=True)).get("code") != code:
+        raise OtherVersion(
+            "The results were written by another version of the program."
+            " Run 'texas-grid run --offline' to bring them up to date."
+        )
+
+
+def publish(connection: duckdb.DuckDBPyConnection, target: Path, code: str) -> str:
+    """Copy the tables to a new file beside `target`, then move it into place. `code` identifies the
+    version of the program."""
     if not connection.execute(
         "SELECT 1 FROM hour_fact WHERE demand_total IS NOT NULL LIMIT 1"
     ).fetchall():
@@ -58,9 +77,11 @@ def publish(connection: duckdb.DuckDBPyConnection, target: Path) -> str:
                 """
                 CREATE TABLE published.publication AS
                 SELECT now() AT TIME ZONE 'UTC' AS published_at,
-                       min(operating_day) AS first_day, max(operating_day) AS last_day
+                       min(operating_day) AS first_day, max(operating_day) AS last_day,
+                       ? AS code
                 FROM hour_fact WHERE demand_total IS NOT NULL
-                """
+                """,
+                [code],
             )
         finally:
             connection.execute("DETACH published")

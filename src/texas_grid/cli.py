@@ -10,6 +10,7 @@ import duckdb
 
 from texas_grid import pipeline
 from texas_grid.config import FIRST_OPERATING_DAY, Paths, default_data_dir
+from texas_grid.publish import OtherVersion, require_version
 from texas_grid.report import report
 from texas_grid.snapshots import DamagedManifest
 from texas_grid.sources import catalogue
@@ -121,6 +122,11 @@ def _report(paths: Paths, arguments: argparse.Namespace) -> int:
     if not _require_published(paths):
         return EXIT_FAILED
     with duckdb.connect(str(paths.published), read_only=True) as connection:
+        try:
+            require_version(connection, pipeline.code_fingerprint())
+        except OtherVersion as error:
+            print(f"error: {error}", file=sys.stderr)
+            return EXIT_FAILED
         text = report(connection)
     if arguments.output:
         arguments.output.write_text(text)

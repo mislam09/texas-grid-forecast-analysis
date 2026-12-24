@@ -11,6 +11,7 @@ from fastapi import Depends, FastAPI, HTTPException, Query, Request
 from fastapi.responses import JSONResponse, Response
 from fastapi.staticfiles import StaticFiles
 
+from texas_grid import pipeline
 from texas_grid.accuracy import (
     SEGMENTS,
     Scope,
@@ -21,6 +22,7 @@ from texas_grid.accuracy import (
 )
 from texas_grid.config import FIRST_OPERATING_DAY, Paths
 from texas_grid.model import BASELINES, CUTOFF_HOUR
+from texas_grid.publish import OtherVersion
 from texas_grid.web.database import NotPublished, PublishedDatabase
 
 LONGEST_HOURLY_PERIOD = timedelta(days=62)
@@ -75,7 +77,7 @@ def _scope(
 
 
 def create_app(paths: Paths) -> FastAPI:
-    database = PublishedDatabase(paths.published)
+    database = PublishedDatabase(paths.published, pipeline.code_fingerprint())
 
     @asynccontextmanager
     async def lifespan(_: FastAPI) -> AsyncIterator[None]:
@@ -90,6 +92,11 @@ def create_app(paths: Paths) -> FastAPI:
         return JSONResponse(
             {"detail": "There are no results yet. Run 'texas-grid run' first."}, status_code=503
         )
+
+    @app.exception_handler(OtherVersion)
+    async def other_version(_: Request, error: OtherVersion) -> JSONResponse:
+        detail = f"{error} If the application was open during an update, start it again."
+        return JSONResponse({"detail": detail}, status_code=503)
 
     @app.middleware("http")
     async def revalidate(
@@ -111,7 +118,9 @@ def _add_accuracy_routes(app: FastAPI) -> None:
     @app.get("/api/meta")
     def meta(database: Database) -> Row:
         with database.connection() as connection:
-            (publication,) = rows(connection, "SELECT * FROM publication")
+            (publication,) = rows(
+                connection, "SELECT published_at, first_day, last_day FROM publication"
+            )
         return {
             **publication,
             "collection_start": FIRST_OPERATING_DAY,

@@ -149,3 +149,13 @@ def built(_built: Path, tmp_path: Path) -> Paths:
 def published(_built: Path) -> Iterator[duckdb.DuckDBPyConnection]:
     with duckdb.connect(str(Paths(_built).published), read_only=True) as connection:
         yield connection
+
+
+def as_written_by_0_1_0(paths: Paths) -> None:
+    """Take from the results what that version did not write yet."""
+    with duckdb.connect(str(paths.published)) as connection:
+        connection.execute("ALTER TABLE anomaly_event DROP COLUMN temperature_known")
+        connection.execute(
+            "CREATE OR REPLACE TABLE publication AS"
+            " SELECT published_at, first_day, last_day FROM publication"
+        )
