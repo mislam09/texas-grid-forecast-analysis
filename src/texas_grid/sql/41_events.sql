@@ -36,7 +36,11 @@ measured AS (
            -- Without it, no candidate cause named temperature means nothing.
            (SELECT count(*) FROM weather_day AS w WHERE w.day BETWEEN min(x.operating_day)
                                                                   AND max(x.operating_day))
-               = max(x.operating_day) - min(x.operating_day) + 1 AS temperature_known
+               = max(x.operating_day) - min(x.operating_day) + 1 AS temperature_known,
+           -- What is usual is judged by days up to five weeks later. Until they are known, a normal
+           -- change of season can look unusual.
+           max(x.operating_day) + 35 > (SELECT max(operating_day) FROM hour_fact
+                                        WHERE demand_total IS NOT NULL) AS provisional
     FROM grouped AS g
     JOIN hour_expectation AS x ON x.utc_end BETWEEN g.first_hour AND g.last_hour
     GROUP BY g.direction, g.first_hour, g.last_hour, g.unusual_hours

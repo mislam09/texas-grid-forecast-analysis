@@ -343,6 +343,20 @@ def test_seven_unusual_hours_are_not_an_event(warehouse):
     assert low_events() == [(10,)]
 
 
+def test_an_event_is_provisional_while_the_weeks_after_it_are_unknown(warehouse):
+    flags = "SELECT provisional FROM anomaly_event"
+    assert warehouse.execute(flags).fetchall() == [(False,), (False,)]
+    assert "may still change" not in report_after_publishing(warehouse)
+    warehouse.execute(
+        "DELETE FROM observation WHERE series NOT LIKE 'tm%' AND ts > '2021-03-08 06:00'"
+    )
+    model.build(warehouse)
+    quality.build(warehouse)
+    anomalies.build(warehouse)
+    assert set(warehouse.execute(flags).fetchall()) == {(True,)}
+    assert "may still change" in report_after_publishing(warehouse)
+
+
 def test_one_disaster_does_not_bend_the_temperature_curve():
     generator = np.random.default_rng(3)
     temperature = generator.uniform(0, 15, 365)
@@ -363,6 +377,14 @@ def test_report_names_battery_charging_only_when_it_matches(warehouse):
         "UPDATE observation SET value = -500 WHERE series = 'gen_unknown_storage' AND value < 0"
     )
     assert "does not explain the difference" in report_after_publishing(warehouse)
+
+
+def test_report_leaves_out_the_year_before_the_break_when_only_part_of_it_is_loaded(warehouse):
+    assert "| The year before |" in report_after_publishing(warehouse)
+    warehouse.execute("UPDATE publication SET first_day = '2024-01-01'")
+    text = report(warehouse)
+    assert "| During the break |" in text
+    assert "The year before" not in text
 
 
 def report_after_publishing(warehouse) -> str:

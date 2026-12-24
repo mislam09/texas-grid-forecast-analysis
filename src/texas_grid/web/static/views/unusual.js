@@ -6,6 +6,7 @@ import { hourly } from "./hourly.js";
 
 const amount = (value) => `${value > 0 ? "+" : ""}${value.toFixed(0)}%`;
 const energy = (value) => `${value > 0 ? "+" : ""}${whole.format(value)} GWh`;
+const provisional = "may still change";
 const causes = ({ candidates, temperature_known }) =>
   [...candidates.map(({ kind }) => kind), temperature_known ? [] : "temperature not available"].flat().join(", ") || "none on record";
 
@@ -44,7 +45,7 @@ function find(events, linked) {
 function missing(linked, others) {
   const [, direction, day] = linked.match(EVENT) ?? [];
   const event = day ? `The event in this link, ${direction} demand from ${formatDay(day)},` : "The event in this link";
-  return `${event} is not among the results for this period. Its hours may have been revised since.${
+  return `${event} is not among the results for this period. Later days may have changed what is usual, or its hours may have been revised.${
     others ? " The largest event is shown instead." : ""}`;
 }
 
@@ -65,6 +66,8 @@ async function detail(get, event) {
   const fact = (label, value) => h("div", {}, h("dt", {}, label), h("dd", {}, value));
   return h("section", {},
     h("h2", { id: "event", tabindex: -1 }, formatDays(event.first_day, event.last_day)),
+    event.provisional ? h("p", { class: "note" },
+      "This event may still change or disappear. What is usual is judged by days up to five weeks before and after, and not all of the days after are known yet.") : null,
     h("div", { class: "split" },
       h("div", {}, h("h3", {}, "Measured"),
         h("dl", { class: "facts" },
@@ -90,11 +93,12 @@ async function detail(get, event) {
 }
 
 const listing = (events, chosen, navigate) => table([
-  ["Days", (event) => h("button", { type: "button", onclick: () => navigate({ event: event.event_id }) }, formatDays(event.first_day, event.last_day))],
+  ["Days", (event) => [h("button", { type: "button", onclick: () => navigate({ event: event.event_id }) }, formatDays(event.first_day, event.last_day)),
+    event.provisional ? h("div", { class: "note" }, provisional) : null], "days"],
   ["Against usual", (event) => amount(event.deviation_percent), true],
   ["Energy", (event) => energy(event.deviation_gwh), true],
   ["Already in the forecast", (event) => event.anticipated_percent === null ? "" : `${event.anticipated_percent.toFixed(0)}%`, true],
-  ["Possible causes", causes],
+  ["Possible causes", causes, "text"],
 ], events, (event) => ({ "data-active": event.event_id === chosen.event_id }));
 
 const unexplained = (days) => h("section", {},
@@ -107,5 +111,5 @@ const unexplained = (days) => h("section", {},
     ["Difference", (row) => signedMw(row.residual_mw), true],
     ["Share", (row) => amount(row.residual_percent), true],
     ["Temperature", (row) => `${row.tmean.toFixed(0)} °C`, true],
-    ["Possible causes", (row) => row.candidates.join(", ") || "none on record"],
+    ["Possible causes", (row) => row.candidates.join(", ") || "none on record", "text"],
   ], days) : h("p", { class: "state" }, "No such day in this period."));

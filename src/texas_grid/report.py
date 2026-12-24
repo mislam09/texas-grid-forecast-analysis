@@ -167,7 +167,7 @@ def _charging_evidence(connection: duckdb.DuckDBPyConnection, break_id: int) -> 
 
 
 def _series_break(connection: duckdb.DuckDBPyConnection) -> list[str]:
-    (last_day,) = single_row(connection, "SELECT last_day FROM publication")
+    first_day, last_day = single_row(connection, "SELECT first_day, last_day FROM publication")
     breaks = connection.execute(
         "SELECT break_id, first_day, last_day, gap_mw FROM series_break ORDER BY first_day"
     ).fetchall()
@@ -194,7 +194,8 @@ def _series_break(connection: duckdb.DuckDBPyConnection) -> list[str]:
             ("Since then", "reported total", Scope(after, last_day)),
             ("Since then", "with charging added", Scope(after, last_day, "with_charging")),
         ):
-            result = accuracy(connection, scope)
+            # With `--since` only a part of the year before may be loaded.
+            result = accuracy(connection, scope) if scope.first_day >= first_day else None
             if result:
                 bias[period, demand] = abs(result[0].bias.value)
                 rows.append([period, demand, _percent(result[0].wape), _megawatts(result[0].bias)])
@@ -406,7 +407,7 @@ def _event_table(connection: duckdb.DuckDBPyConnection, condition: str) -> list[
                    (SELECT string_agg(kind, ', ' ORDER BY kind) FROM event_candidate AS c
                     WHERE c.event_id = e.event_id),
                    CASE WHEN NOT temperature_known THEN 'temperature not available' END), ''),
-                   'none recorded')
+                   'none recorded') || CASE WHEN provisional THEN ' (may still change)' ELSE '' END
         FROM anomaly_event AS e WHERE {condition} ORDER BY abs(deviation_gwh) DESC LIMIT 10
         """
     ).fetchall()
@@ -426,10 +427,11 @@ def _event_table(connection: duckdb.DuckDBPyConnection, condition: str) -> list[
 
 
 def _events(connection: duckdb.DuckDBPyConnection) -> list[str]:
-    high, low, cold = single_row(
+    high, low, provisional, cold = single_row(
         connection,
         """
         SELECT count(*) FILTER (direction = 'high'), count(*) FILTER (direction = 'low'),
+               count(*) FILTER (provisional),
                count(*) FILTER (direction = 'high' AND event_id IN (
                    SELECT event_id FROM event_candidate
                    WHERE kind = 'temperature' AND evidence LIKE '%colder%'))
@@ -441,7 +443,13 @@ def _events(connection: duckdb.DuckDBPyConnection) -> list[str]:
         "",
         f"{high + low} events: {high} of high demand, {cold} of them at least"
         f" {NOTABLE_DEPARTURE_C:.0f} °C colder than usual, and {low} of low demand."
-        " The largest by energy:",
+        + (
+            f" {provisional} ended in the last five weeks and may still change, because the days"
+            " after count in what is usual."
+            if provisional
+            else ""
+        )
+        + " The largest by energy:",
         "",
         *_event_table(connection, "direction = 'high'"),
         *_event_table(connection, "direction = 'low'"),
