@@ -120,6 +120,10 @@ th { text-align: left; font-weight: 500; font-size: 12px; color: var(--ink-2); v
 th, td { padding: 7px 14px 7px 0; border-bottom: 1px solid var(--grid); }
 td { vertical-align: top; }
 .number { text-align: right; font-variant-numeric: tabular-nums; white-space: nowrap; }
+/* On a narrow screen the table scrolls sideways instead of breaking the text into short lines. */
+td.text { min-width: 16em; }
+td.days { min-width: 9em; }
+td .note { margin: 0; }
 tbody tr[data-active] { background: var(--band); }
 td button { min-height: 0; padding: 0; border: 0; background: none; color: inherit; text-align: left;
   text-decoration: underline; text-decoration-color: var(--rule); text-underline-offset: 3px; }

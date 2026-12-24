@@ -177,21 +177,23 @@ async function dayByDay({ get, worst, day, basis, navigate }) {
       ["Day", (row) => h("button", { type: "button", class: "nowrap", onclick: () => open(row.operating_day) }, formatDay(row.operating_day))],
       ["Mean error", (row) => mw(row.mae), true],
       ["Bias", (row) => signedMw(row.bias), true],
-      ["Coincided with", coincided],
+      ["Coincided with", coincided, "text"],
     ], worst, (row) => ({ "data-active": row.operating_day === chosen })));
     const hours = await get("hours", { from: shiftDay(chosen, -1), to: shiftDay(chosen, 1), basis });
     panel.replaceChildren(
       h("div", { class: "row-end" },
         h("h3", {}, formatWeekday(chosen)),
-        h("span", {},
-          h("button", { type: "button", onclick: () => open(shiftDay(chosen, -1)) }, "Day before"), " ",
-          h("button", { type: "button", onclick: () => open(shiftDay(chosen, 1)) }, "Day after"))),
+        h("span", {}, step(chosen, -1, "Day before"), " ", step(chosen, 1, "Day after"))),
       ...hourly(`Demand and forecast around ${formatDay(chosen)}`, hours));
   };
-  const open = async (chosen) => {
+  const step = (chosen, days, label) => h("button", { type: "button", "data-step": days,
+    onclick: () => open(shiftDay(chosen, days), () => panel.querySelector(`[data-step="${days}"]`)) }, label);
+  const open = async (chosen, pressed = () => list.querySelector("[data-active] button")) => {
     navigate({ day: chosen }, { replace: true });
     try {
       await show(chosen);
+      // The button that was pressed has been replaced, and the focus went with it.
+      if (document.activeElement === document.body) pressed()?.focus({ preventScroll: true });
     } catch (error) {
       if (error.name !== "AbortError") panel.replaceChildren(h("p", { class: "state", role: "alert" }, error.message));
     }

@@ -149,6 +149,7 @@ form.addEventListener("change", (event) => {
     basis: basis.value === "comparable" ? null : basis.value,
     curtailed: curtailed.checked ? "true" : null,
     event: null,
+    ...(event.target === from || event.target === to ? { day: null } : {}),
   });
 });
 document.querySelector(".skip").addEventListener("click", (event) => {

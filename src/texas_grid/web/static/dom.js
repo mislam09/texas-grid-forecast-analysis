@@ -41,16 +41,16 @@ export const formatHour = (value) => {
 export const shiftDay = (text, days) =>
   new Date(instant(text) + days * 86_400_000).toISOString().slice(0, 10);
 
-/** `columns`: [heading, row => content, isNumber]. `props` may give a row attributes. */
+/** `columns`: [heading, row => content, kind]. `kind` is true for numbers, or a class. `props` may give a row attributes. */
 export function table(columns, rows, props = () => ({})) {
   return h("div", { class: "scroll" },
     h("table", {},
-      h("thead", {}, h("tr", {}, columns.map(([heading, , number]) =>
-        h("th", { scope: "col", class: number ? "number" : null }, heading)))),
+      h("thead", {}, h("tr", {}, columns.map(([heading, , kind]) =>
+        h("th", { scope: "col", class: kind === true ? "number" : kind }, heading)))),
       h("tbody", {}, rows.map((row) =>
-        h("tr", props(row), columns.map(([, content, number]) =>
+        h("tr", props(row), columns.map(([, content, kind]) =>
           content(row)?.tagName === "TD" ? content(row)
-            : h("td", { class: number ? "number" : null }, content(row))))))));
+            : h("td", { class: kind === true ? "number" : kind }, content(row))))))));
 }
 
 export const asTable = (columns, rows) =>

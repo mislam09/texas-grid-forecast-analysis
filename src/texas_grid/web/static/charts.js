@@ -224,9 +224,10 @@ export function heatmap(label, { rows, columns, cell, columnLabel }) {
   return responsive(label, (width) => {
     const step = (width - left) / columns.length;
     const height = rows.length * size + 22;
+    const every = step > 26 ? 1 : step > 14 ? 3 : 6;
     return s("svg", { viewBox: `0 0 ${width} ${height}`, height, role: "img", "aria-label": label },
       rows.map((row, line) => s("text", { x: left - 8, y: line * size + size / 2 + 4, "text-anchor": "end" }, String(row))),
-      columns.map((column, position) => step > 26 || position % 3 === 0
+      columns.map((column, position) => position % every === 0
         ? s("text", { x: left + (position + 0.5) * step, y: height - 4, "text-anchor": "middle" }, columnLabel(column)) : null),
       rows.flatMap((row, line) => columns.map((column, position) => {
         const content = cell(row, column);

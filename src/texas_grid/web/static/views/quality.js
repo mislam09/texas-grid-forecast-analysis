@@ -48,7 +48,7 @@ function overview(days, checks, navigate) {
       ["Result", (row) => status(row.result)],
       ["Findings", (row) => whole.format(row.findings), true],
       ["Hours", (row) => row.hours ? whole.format(row.hours) : "", true],
-      ["What is checked", (row) => row.method],
+      ["What is checked", (row) => row.method, "text"],
     ], checks));
 }
 
@@ -96,7 +96,7 @@ const refused = (files) => files.length ? h("section", {},
     ["File", (row) => row.partition],
     ["Version", (row) => whole.format(row.sequence), true],
     ["Result", (row) => row.effect === "blocked" ? "Refused" : "Loaded"],
-    ["Reason", (row) => row.detail],
+    ["Reason", (row) => row.detail, "text"],
   ], files)) : null;
 
 const history = (revisions) => h("section", {},
