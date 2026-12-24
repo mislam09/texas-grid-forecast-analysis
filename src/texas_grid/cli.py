@@ -70,8 +70,10 @@ def _parser() -> argparse.ArgumentParser:
     )
 
     serve = commands.add_parser("serve", parents=[common], help="start the web application")
-    serve.add_argument("--host", default="127.0.0.1")
-    serve.add_argument("--port", type=int, default=8000)
+    serve.add_argument(
+        "--host", default="127.0.0.1", help="address to listen on (default: %(default)s)"
+    )
+    serve.add_argument("--port", type=int, default=8000, help="default: %(default)s")
 
     findings = commands.add_parser(
         "report", parents=[common], help="print the main findings as Markdown"
@@ -140,6 +142,8 @@ def _serve(paths: Paths, arguments: argparse.Namespace) -> int:
 
     from texas_grid.web.app import create_app  # noqa: PLC0415
 
+    host = f"[{arguments.host}]" if ":" in arguments.host else arguments.host
+    print(f"Open http://{host}:{arguments.port} (Ctrl+C stops it)", flush=True)
     uvicorn.run(create_app(paths), host=arguments.host, port=arguments.port, log_level="warning")
     return 0
 

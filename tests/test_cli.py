@@ -58,6 +58,18 @@ def test_report_asks_for_a_run_after_an_upgrade(tmp_path, local_source, monkeypa
     assert call(paths, "report") == cli.EXIT_FAILED
 
 
+@pytest.mark.parametrize(
+    ("arguments", "address"),
+    [([], "http://127.0.0.1:8000"), (["--host", "::1", "--port", "81"], "http://[::1]:81")],
+)
+def test_serve_says_where_to_open_the_application(
+    tmp_path, monkeypatch, capsys, arguments, address
+):
+    monkeypatch.setattr("uvicorn.run", lambda *_, **__: None)
+    assert call(cli.Paths(tmp_path), "serve", *arguments) == 0
+    assert f"Open {address} " in capsys.readouterr().out
+
+
 @pytest.mark.parametrize("since", ["20244", "yesterday", "2024-13-01", "2999"])
 def test_bad_start_is_refused_before_anything_is_fetched(tmp_path, since):
     with pytest.raises(SystemExit):
