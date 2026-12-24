@@ -293,6 +293,75 @@ def test_a_file_repaired_after_an_upgrade_reaches_the_results(paths, source, str
     assert contents(paths) == ordinary
 
 
+def stored_version(paths: Paths, number: int) -> Path:
+    (file,) = (paths.snapshots / "balance" / "2024H2").glob(f"{number:04d}-*")
+    return file
+
+
+@pytest.mark.parametrize("damaged", [1, 2, 3])
+def test_an_upgrade_keeps_revisions_while_a_stored_version_is_damaged(
+    paths, source, stricter_parser, damaged
+):
+    run(paths, source)
+    old, new = first_demand(source)
+    source.edit(FILE, old, new, LATER)
+    run(paths, source, recheck=True)
+    source.edit(FILE, new, old, LATER_STILL)
+    run(paths, source, recheck=True)
+    revisions = query(paths, "FROM revision ORDER BY sequence")
+    assert len(revisions) == 2
+
+    file = stored_version(paths, damaged)
+    good = file.read_bytes()
+    file.write_bytes(good[:100])
+    stricter_parser()
+    for _ in range(2):
+        record = run(paths, source, offline=True)
+        assert record.status == "partial"
+        assert file.name in record.problems[0]
+        assert query(paths, "FROM revision ORDER BY sequence") == revisions
+
+    file.write_bytes(good)
+    assert run(paths, source, offline=True).status == "succeeded"
+    assert query(paths, "FROM revision ORDER BY sequence") == revisions
+    ordinary = contents(paths)
+    run(paths, source, offline=True, rebuild=True)
+    assert contents(paths) == ordinary
+
+
+def test_an_upgrade_does_not_load_a_refused_version_when_the_one_before_is_damaged(
+    paths, source, stricter_parser
+):
+    run(paths, source)
+    source.put(FILE, cut_short(source.files[FILE], days=20), LATER)
+    assert run(paths, source, recheck=True).status == "partial"
+    file = stored_version(paths, 1)
+    good = file.read_bytes()
+    file.write_bytes(good[:100])
+    stricter_parser()
+    last_day = "SELECT max(operating_day) FROM hour_fact WHERE demand_total IS NOT NULL"
+    for content in (good[:100], good):
+        file.write_bytes(content)
+        assert run(paths, source, offline=True).status == "partial"
+        assert query(paths, last_day) == [(date(2024, 11, 10),)]
+        assert query(paths, SCHEMA_CHECK) == [("fail",)]
+
+
+def test_a_rebuild_goes_on_without_an_older_version_that_is_lost(paths, source, stricter_parser):
+    run(paths, source)
+    old, new = first_demand(source)
+    source.edit(FILE, old, new, LATER)
+    run(paths, source, recheck=True)
+    stored_version(paths, 1).unlink()
+    stricter_parser()
+    record = run(paths, source, offline=True)
+    assert record.status == "partial"
+    assert "--rebuild" in record.problems[0]
+    assert run(paths, source, offline=True, rebuild=True).status == "succeeded"
+    assert query(paths, "SELECT count(*) FROM revision") == [(0,)]
+    assert not run(paths, source, offline=True).did_work
+
+
 def test_every_source_file_of_the_package_counts_as_code(tmp_path, monkeypatch):
     """Including the parser, the layouts and the SQL that applies a file to the tables."""
     root = shutil.copytree(Path(pipeline.__file__).parent, tmp_path / "texas_grid")

@@ -60,7 +60,7 @@ One process runs these steps in order. A step is skipped if neither its input no
 
 **Fetching.** Each file is requested with `If-Modified-Since`. EIA rewrites old files without changing them, so the content is compared by checksum too. Only the ERCOT lines are kept, byte for byte, one compressed file per version. A download that ends early is repeated. A version that arrives whole but lacks more than 72 values of a series that the one before had is refused: the earlier values stay in use, and the run ends as partial and says why. Closed half-years are checked again every 30 days.
 
-**Loading.** Column names changed in July 2018 and July 2024. Each layout is declared by name, and a file that fits none is refused while its earlier values stay in use. Rows with a wrong or repeated timestamp, and values that are not numbers or are out of range, go to a quarantine table with the reason. When a value changes, goes or comes back, the old one is kept as a revision. After a change to the program all stored files are parsed again, so an ordinary run gives the same tables as a rebuild.
+**Loading.** Column names changed in July 2018 and July 2024. Each layout is declared by name, and a file that fits none is refused while its earlier values stay in use. Rows with a wrong or repeated timestamp, and values that are not numbers or are out of range, go to a quarantine table with the reason. When a value changes, goes or comes back, the old one is kept as a revision. After a change to the program all stored files are parsed again, so an ordinary run gives the same tables as a rebuild. If a stored version of a file is damaged at that point, the values and revisions already loaded for this file stay in use, and the run ends as partial and names it.
 
 **Time.** The key is the hour ending in UTC. Local dates and hours are derived from it, so the days of 23 and 25 hours need no special cases. EIA's own local labels are used only as a cross-check.
 
@@ -84,7 +84,7 @@ The analysis is SQL, in [`src/texas_grid/sql`](src/texas_grid/sql). Python does 
 
 ## Limits
 
-- The revision history starts with your own first run. EIA does not publish old versions.
+- The revision history starts with your own first run. EIA does not publish old versions. If an older stored version is damaged and you have no copy, `--rebuild` goes on without it: its revisions are lost, and a later version that was refused as too short may be loaded.
 - The data has gaps, for example 1 and 2 July 2018, 10 to 12 November 2018 and 4 to 6 December 2025. They are shown, not filled.
 - Since 15 December 2025 EIA gives charging only net of what other batteries discharge in the same hour, so demand with charging is slightly too low from then on. During the break, when both were given, the overlap was 184 MW on average.
 - Temperature comes from five airports, weighted by the demand they stood for in 2020. It says nothing about humidity, wind or cloud.

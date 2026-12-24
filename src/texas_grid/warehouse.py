@@ -14,7 +14,7 @@ import pyarrow as pa
 
 from texas_grid.parse import Parsed, parse
 from texas_grid.schemas import SchemaDrift
-from texas_grid.snapshots import CorruptSnapshot, Snapshot, SnapshotStore
+from texas_grid.snapshots import CorruptSnapshot, PartitionState, Snapshot, SnapshotStore
 from texas_grid.sources import Partition
 
 log = logging.getLogger("texas_grid")
@@ -118,7 +118,8 @@ def load_pending(
 
     A slice that cannot be read, fits no layout or lacks too much is passed over. If it is the
     newest, its SchemaDrift, CorruptSnapshot or ShortVersion is raised at the end, and the partition
-    keeps the values of its last good slice.
+    keeps the values of its last good slice. Slices applied again must all be readable: without one
+    of them the history would differ, so CorruptSnapshot is raised before anything changes.
     """
     state = store.state(partition.key)
     if state is None:
@@ -130,6 +131,7 @@ def load_pending(
     )
     outdated = partition.key in outdated_partitions(connection, code)
     if outdated:
+        _require_intact(store, state)
         done = 0
         connection.execute("DELETE FROM drift WHERE partition = ?", [partition.key])
     applied = 0
@@ -149,7 +151,7 @@ def load_pending(
             continue
         with transaction(connection):
             if outdated:
-                # Not before this point: if no slice can be read, the old values stay.
+                # Not before this point: if no slice fits a layout, the old values stay.
                 for table in _DERIVED:
                     connection.execute(f"DELETE FROM {table} WHERE partition = ?", [partition.key])
             _apply(connection, partition, snapshot, parsed, code)
@@ -159,6 +161,21 @@ def load_pending(
     if obstacle is not None:
         raise obstacle
     return applied
+
+
+def _require_intact(store: SnapshotStore, state: PartitionState) -> None:
+    """A damaged newest slice is fetched again. The source does not have the older ones any more."""
+    for snapshot in state.snapshots:
+        try:
+            store.read(snapshot)
+        except CorruptSnapshot as error:
+            if snapshot is state.latest:
+                raise
+            raise CorruptSnapshot(
+                f"{error}. The history cannot be derived again without this version, so the values"
+                " already loaded are kept. Restore it from a copy, or run with --rebuild to go on"
+                " without it"
+            ) from error
 
 
 def _refuse_if_short(
